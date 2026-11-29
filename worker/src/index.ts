@@ -66,7 +66,9 @@ async function upsertProgress(env: Env, body: Record<string, unknown>) {
   }
   const values = PROGRESS_COLUMNS.map(c => {
     const v = body[c];
-    if (v === undefined || v === '') return null;
+    // null too: String(null) would store "null", and the unique index on
+    // strava_activity_id then rejects every later save without a Strava link.
+    if (v === undefined || v === null || v === '') return null;
     return c === 'strava_activity_id' ? String(v) : v;
   });
   const cols = ['plan_id', 'id', 'session_index', 'completed', 'skipped', ...PROGRESS_COLUMNS, 'updated_at'];
