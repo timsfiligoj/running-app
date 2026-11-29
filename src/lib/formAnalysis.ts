@@ -271,8 +271,10 @@ export const RACES: Record<Block, RaceDef> = {
     blockStart: '2026-06-01',
   },
   palmanova: {
+    // 1:29:39 official, PB. Strong headwind km 9–14; cramps in the right thigh at
+    // 18.75 km and the left at 19.4 km.
     block: 'palmanova', name: 'Palmanova HM', date: PALMANOVA_RACE_DATE,
-    timeSec: null, avgHr: null, stravaId: null, blockStart: PALMANOVA_START,
+    timeSec: 5379, avgHr: 171, stravaId: '21163741870', blockStart: PALMANOVA_START,
   },
 };
 

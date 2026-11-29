@@ -29,6 +29,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_workout_progress_strava_activity_id
   ON workout_progress (strava_activity_id)
   WHERE strava_activity_id IS NOT NULL;
 
+-- Last Strava refresh of the #forma page, as one JSON blob per key, so the page
+-- keeps that state across reloads and devices instead of the bundled snapshot.
+CREATE TABLE IF NOT EXISTS snapshots (
+  key        TEXT PRIMARY KEY,
+  data       TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
 CREATE TABLE IF NOT EXISTS week_overrides (
   plan_id    TEXT    NOT NULL DEFAULT 'istrski-2026',
   week_num   INTEGER NOT NULL,

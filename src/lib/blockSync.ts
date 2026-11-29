@@ -98,6 +98,12 @@ export async function syncCurrentBlock(
   to: string,
   known: KeyWorkout[],
   block: KeyWorkout['block'],
+  /**
+   * Last date a quality session may join the half-marathon model. After the race
+   * the block's sessions are marathon work (MP long runs), which the HM model would
+   * misread as failed tempo runs. Activities are still pulled up to `to`.
+   */
+  detailsUntil: string = to,
 ): Promise<SyncResult> {
   // Strava reads `before` as midnight of that date, so asking for "up to today"
   // silently drops everything run today — including the session that prompted
@@ -115,7 +121,7 @@ export async function syncCurrentBlock(
 
   const knownIds = new Set(known.map(w => w.id));
   const candidates = data.activities.filter(
-    a => a.type === 'Run' && a.distanceKm >= 5 && a.date.slice(0, 10) <= to
+    a => a.type === 'Run' && a.distanceKm >= 5 && a.date.slice(0, 10) <= detailsUntil
       && !knownIds.has(String(a.id)) && QUALITY_RE.test(a.name),
   );
 

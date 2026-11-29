@@ -107,6 +107,31 @@ async function upsertWeekOverride(env: Env, body: Record<string, unknown>) {
   ).bind(plan_id, week_num, ...fields.map(f => body[f]), now()).run();
 }
 
+/** Snapshot keys the client may use; anything else is refused. */
+const SNAPSHOT_KEYS = new Set(['forma']);
+/** D1 caps a row at 2 MB; stay well under it. */
+const MAX_SNAPSHOT_BYTES = 1_000_000;
+
+async function getSnapshot(env: Env, url: URL) {
+  const key = url.searchParams.get('key') ?? '';
+  if (!SNAPSHOT_KEYS.has(key)) throw new HttpError(400, 'unknown snapshot key');
+  const row = await env.DB.prepare('SELECT data, updated_at FROM snapshots WHERE key = ?')
+    .bind(key).first<{ data: string; updated_at: string }>();
+  return row ? { data: JSON.parse(row.data), updated_at: row.updated_at } : { data: null, updated_at: null };
+}
+
+async function putSnapshot(env: Env, body: Record<string, unknown>) {
+  const { key, data } = body;
+  if (typeof key !== 'string' || !SNAPSHOT_KEYS.has(key)) throw new HttpError(400, 'unknown snapshot key');
+  if (data == null || typeof data !== 'object') throw new HttpError(400, 'data must be an object');
+  const text = JSON.stringify(data);
+  if (text.length > MAX_SNAPSHOT_BYTES) throw new HttpError(413, 'snapshot too large');
+  await env.DB.prepare(
+    `INSERT INTO snapshots (key, data, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT (key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+  ).bind(key, text, now()).run();
+}
+
 // ─── Strava ────────────────────────────────────────────────────────────────────
 
 async function getStravaAccessToken(env: Env): Promise<string> {
@@ -278,6 +303,8 @@ async function route(req: Request, env: Env): Promise<unknown> {
     case 'DELETE /progress': await deleteProgress(env, url); return { ok: true };
     case 'GET /week-overrides': return (await env.DB.prepare('SELECT * FROM week_overrides').all()).results;
     case 'PUT /week-overrides': await upsertWeekOverride(env, await body()); return { ok: true };
+    case 'GET /snapshot': return getSnapshot(env, url);
+    case 'PUT /snapshot': await putSnapshot(env, await body()); return { ok: true };
     case 'POST /strava-activities': return stravaActivities(env, await body());
     case 'POST /fetch-strava': return fetchStrava(env, await body());
     default: throw new HttpError(404, `Not found: ${key}`);

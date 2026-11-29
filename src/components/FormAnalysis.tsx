@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ISTRA_ACTIVITIES,
   LJ_ACTIVITIES_SNAPSHOT,
@@ -39,6 +39,30 @@ import {
   type BacktestPoint,
 } from '../lib/formAnalysis';
 import { syncCurrentBlock } from '../lib/blockSync';
+import { api } from '../lib/api';
+import { MarathonForecast, forecastNow, toPoint, type ForecastPoint } from './MarathonForecast';
+
+/** What a Strava refresh leaves behind, saved in the Worker so a reload keeps it. */
+interface FormaSnapshot {
+  asOf: string;
+  /** Every activity since the Palmanova block began. */
+  activities: BlockActivity[];
+  /** Quality sessions pulled in by refreshes, on top of the bundled KEY_WORKOUTS. */
+  extraKeyWorkouts: KeyWorkout[];
+  /** The marathon forecast at each refresh, one per day. */
+  history?: ForecastPoint[];
+}
+
+/** Bundled history plus what refreshes have pulled since, without duplicates. */
+const withBundled = (activities: BlockActivity[]) => {
+  const seen = new Set<string>();
+  return [...ISTRA_ACTIVITIES, ...LJ_ACTIVITIES_SNAPSHOT, ...activities].filter(a =>
+    seen.has(a.id) ? false : (seen.add(a.id), true));
+};
+
+const BUNDLED_IDS = new Set(KEY_WORKOUTS.map(w => w.id));
+const withExtras = (extra: KeyWorkout[]) =>
+  [...KEY_WORKOUTS, ...extra.filter(w => !BUNDLED_IDS.has(w.id))].sort((a, b) => a.date.localeCompare(b.date));
 
 const ISTRA_COLOR = '#f59e0b';
 const PREV_COLOR = '#2563eb';   // LJ
@@ -296,29 +320,71 @@ export function FormAnalysis() {
   const [asOf, setAsOf] = useState<string>(SNAPSHOT_DATE);
   const [syncing, setSyncing] = useState(false);
   const [syncNote, setSyncNote] = useState<string | null>(null);
+  const [loadingSnapshot, setLoadingSnapshot] = useState(true);
+  const [history, setHistory] = useState<ForecastPoint[]>([]);
 
-  const p = useMemo(() => predict(keyWorkouts, asOf), [keyWorkouts, asOf]);
+  // The last refresh is kept in the Worker; without it every reload fell back to
+  // the snapshot bundled at build time (19.10.2026).
+  useEffect(() => {
+    let live = true;
+    api<{ data: FormaSnapshot | null }>('GET', '/snapshot?key=forma').then(({ data }) => {
+      if (!live) return;
+      const snap = data?.data;
+      if (snap && snap.asOf > SNAPSHOT_DATE) {
+        setActivities(snap.activities);
+        setKeyWorkouts(withExtras(snap.extraKeyWorkouts ?? []));
+        setAsOf(snap.asOf);
+        setHistory(snap.history ?? []);
+      }
+      setLoadingSnapshot(false);
+    });
+    return () => { live = false; };
+  }, []);
+
+  // The half-marathon analysis ends on Palmanova race day; later activities belong
+  // to the marathon block and only feed the marathon forecast.
+  const hmAsOf = asOf < CURRENT.date ? asOf : CURRENT.date;
+  const palmActivities = useMemo(() => activities.filter(a => a.date <= CURRENT.date), [activities]);
+  const allActivities = useMemo(() => withBundled(activities), [activities]);
+
+  const p = useMemo(() => predict(keyWorkouts, hmAsOf), [keyWorkouts, hmAsOf]);
   const calIstra = useMemo(() => calibration(keyWorkouts, 'istra', ISTRA_ACTIVITIES), [keyWorkouts]);
   const calLj = useMemo(() => calibration(keyWorkouts, 'lj', LJ_ACTIVITIES_SNAPSHOT), [keyWorkouts]);
+  const calPalm = useMemo(() => calibration(keyWorkouts, 'palmanova', palmActivities), [keyWorkouts, palmActivities]);
   const prevWeeks = useMemo(() => weeklyBuckets(LJ_ACTIVITIES_SNAPSHOT, PREVIOUS.date), []);
-  const curWeeks = useMemo(() => weeklyBuckets(activities, CURRENT.date), [activities]);
+  const curWeeks = useMemo(() => weeklyBuckets(palmActivities, CURRENT.date), [palmActivities]);
   const sPrev = useMemo(() => summarise(LJ_ACTIVITIES_SNAPSHOT, PREVIOUS.date), []);
-  const sCur = useMemo(() => summarise(activities, CURRENT.date), [activities]);
+  const sCur = useMemo(() => summarise(palmActivities, CURRENT.date), [palmActivities]);
   const pairs = useMemo(() => matchedPairs(keyWorkouts, PREVIOUS.block, CURRENT.block), [keyWorkouts]);
 
   async function handleSync() {
     setSyncing(true);
     setSyncNote(null);
     const today = todayIso();
-    const r = await syncCurrentBlock(CURRENT.blockStart, today, KEY_WORKOUTS, CURRENT.block);
+    // Seed with what earlier refreshes already found, so each refresh adds the next
+    // batch of sessions instead of re-fetching the same first ones.
+    const r = await syncCurrentBlock(CURRENT.blockStart, today, keyWorkouts, CURRENT.block, CURRENT.date);
     if (r.error || !r.activities || !r.keyWorkouts) {
       setSyncNote(r.error ?? 'Osvežitev ni uspela');
     } else {
       setActivities(r.activities);
       setKeyWorkouts(r.keyWorkouts);
       setAsOf(today);
+      const point = toPoint(forecastNow(withBundled(r.activities), today));
+      const nextHistory = [...history.filter(h => h.asOf !== today), point]
+        .sort((a, b) => a.asOf.localeCompare(b.asOf));
+      setHistory(nextHistory);
+      const snapshot: FormaSnapshot = {
+        asOf: today,
+        activities: r.activities,
+        extraKeyWorkouts: r.keyWorkouts.filter(w => !BUNDLED_IDS.has(w.id)),
+        history: nextHistory,
+      };
+      const { error: saveError } = await api('PUT', '/snapshot', { key: 'forma', data: snapshot });
       setSyncNote(
-        r.added.length > 0
+        saveError
+          ? `Osveženo, a ni shranjeno (${saveError}) — ob ponovnem nalaganju se vrne prejšnje stanje.`
+          : r.added.length > 0
           ? `Osveženo · ${r.activities.length} aktivnosti · v model dodano: ${
               r.added.map(w => `${w.name} (${w.workKm.toFixed(1)} km @ ${fmtPace(w.workPace)})`).join(', ')}`
           : `Osveženo · ${r.activities.length} aktivnosti · ni novih kakovostnih treningov`,
@@ -340,11 +406,46 @@ export function FormAnalysis() {
   return (
     <div className="space-y-6">
 
+      {/* ── Strava state + refresh ──────────────────────────────────────── */}
+      <section className="bg-white rounded-xl shadow-lg px-4 py-3 sm:px-6">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="text-xs text-gray-500">
+            {loadingSnapshot
+              ? 'Nalagam zadnjo osvežitev…'
+              : <>Podatki iz Strave · stanje <strong className="text-gray-700">{fmtDateSlo(asOf)}</strong> ·
+                  {' '}{plural(activities.length, 'aktivnost', 'aktivnosti', 'aktivnosti', 'aktivnosti')} od {fmtDateSlo(CURRENT.blockStart)}</>}
+          </div>
+          <button
+            onClick={handleSync}
+            disabled={syncing || loadingSnapshot}
+            className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-50 transition-colors"
+          >
+            {syncing ? 'Osvežujem iz Strave…' : 'Osveži iz Strave'}
+          </button>
+        </div>
+        {syncNote && <div className="mt-2 text-xs text-gray-500">{syncNote}</div>}
+      </section>
+
+      <MarathonForecast activities={allActivities} asOf={asOf} history={history} />
+
+      <div className="pt-4">
+        <h2 className="text-xl font-bold text-gray-800">Polmaraton · Palmanova</h2>
+        <p className="text-sm text-gray-500 mt-0.5">
+          Analiza bloka za Palmanovo, zaključena na dan tekme. Iz nje gre v napoved maratona samo čas polmaratona.
+        </p>
+      </div>
+
       {/* ── Prediction hero ─────────────────────────────────────────────── */}
       <section className="bg-gradient-to-br from-blue-600 to-green-600 rounded-xl shadow-lg p-5 sm:p-7 text-white">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <div className="text-xs uppercase tracking-widest text-white/70">Napoved · Palmanova HM · 29.11.</div>
+            {CURRENT.timeSec != null && (
+              <div className="text-sm text-white/90 mt-1">
+                Rezultat <strong>{fmtTime(CURRENT.timeSec)}</strong> · napoved modela je zgrešila za
+                {' '}{signedSec(p.realisticTime - CURRENT.timeSec)}
+              </div>
+            )}
             <div className="text-5xl sm:text-6xl font-bold tabular-nums mt-1">{fmtTime(p.realisticTime)}</div>
             <div className="text-white/80 text-sm mt-1">
               {fmtPace(p.realisticTime / HM_KM)} /km uradno · razpon {fmtTime(p.optimisticTime)} – {fmtTime(p.conservativeTime)}
@@ -467,7 +568,7 @@ export function FormAnalysis() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {[calIstra, calLj].filter(Boolean).map(c => c && (
+              {[calIstra, calLj, calPalm].map(c => c && c.points.length > 0 && (
                 <tr key={c.race.block}>
                   <td className="py-2 pr-3">
                     <div className="font-medium" style={{ color: COLOR_OF[c.race.block] }}>{c.race.name}</div>
@@ -620,7 +721,7 @@ export function FormAnalysis() {
             <span className="w-3 h-3 rounded-sm" style={{ background: PREV_COLOR }} /> LJ (1.6.–18.10.)
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm" style={{ background: CUR_COLOR }} /> Palmanova ({fmtDateSlo(CURRENT.blockStart)}–{fmtDateSlo(asOf)})
+            <span className="w-3 h-3 rounded-sm" style={{ background: CUR_COLOR }} /> Palmanova ({fmtDateSlo(CURRENT.blockStart)}–{fmtDateSlo(hmAsOf)})
           </span>
           <span className="text-gray-400">bled stolpec = nepopoln teden</span>
         </div>
@@ -854,20 +955,10 @@ export function FormAnalysis() {
           </ul>
         </div>
 
-        <div className="mt-5 pt-4 border-t border-gray-100 flex items-center justify-between gap-3 flex-wrap">
-          <div className="text-xs text-gray-400">
-            Podatki iz Strave · stanje {fmtDateSlo(asOf)} · {plural(activities.length, 'aktivnost', 'aktivnosti', 'aktivnosti', 'aktivnosti')} v bloku za Palmanovo ·
-            {' '}{plural(curKeyCount, 'ključni trening', 'ključna treninga', 'ključni treningi', 'ključnih treningov')}
-          </div>
-          <button
-            onClick={handleSync}
-            disabled={syncing}
-            className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-50 transition-colors"
-          >
-            {syncing ? 'Osvežujem iz Strave…' : 'Osveži iz Strave'}
-          </button>
+        <div className="mt-5 pt-4 border-t border-gray-100 text-xs text-gray-400">
+          Podatki iz Strave · stanje {fmtDateSlo(asOf)} · {plural(palmActivities.length, 'aktivnost', 'aktivnosti', 'aktivnosti', 'aktivnosti')} v bloku za Palmanovo ·
+          {' '}{plural(curKeyCount, 'ključni trening', 'ključna treninga', 'ključni treningi', 'ključnih treningov')}
         </div>
-        {syncNote && <div className="mt-2 text-xs text-gray-500">{syncNote}</div>}
       </Card>
     </div>
   );
