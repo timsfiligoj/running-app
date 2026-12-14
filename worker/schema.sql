@@ -20,6 +20,14 @@ CREATE TABLE IF NOT EXISTS workout_progress (
   -- Text, not INTEGER: Strava ids go 64-bit after 1.6.2027 and JS numbers
   -- lose precision past 2^53 on the way out of the Worker.
   strava_activity_id TEXT,
+  -- A planned session the athlete deleted or moved away: the plan itself is static
+  -- code, so the row stands in for "this slot is gone". Added 14.12.2026 with
+  --   ALTER TABLE workout_progress ADD COLUMN removed INTEGER NOT NULL DEFAULT 0;
+  removed            INTEGER NOT NULL DEFAULT 0,  -- 0/1
+  -- YYYY-MM-DD the session was moved from; it then counts as a workout of its own
+  -- on its new day. Added 14.12.2026 with
+  --   ALTER TABLE workout_progress ADD COLUMN moved_from TEXT;
+  moved_from         TEXT,
   updated_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   PRIMARY KEY (plan_id, id, session_index)
 );

@@ -8,8 +8,11 @@ import {
   dayKey,
   plannedSessions,
   sessionsByPlanned,
+  movedPlan,
+  isRemovedSlot,
   getDateForDay,
   formatDateShort,
+  toISODateLocal,
 } from '../types';
 import { WorkoutItem } from './WorkoutItem';
 
@@ -25,6 +28,14 @@ interface WeekAccordionProps {
   ) => void;
   onAddSession: (weekNum: number, dayIndex: number) => void;
   onDeleteSession: (weekNum: number, dayIndex: number, sessionIndex: number) => void;
+  onMoveSession: (
+    weekNum: number,
+    dayIndex: number,
+    sessionIndex: number,
+    targetDate: string,
+    data: Omit<WorkoutProgress, 'sessionIndex'>,
+  ) => void;
+  planRange: { min: string; max: string };
   weekPhaseOverride?: string;
   weekFocusOverride?: string;
   onUpdateWeekPhase?: (weekNum: number, phase: string) => void;
@@ -102,6 +113,8 @@ export function WeekAccordion({
   onUpdateSession,
   onAddSession,
   onDeleteSession,
+  onMoveSession,
+  planRange,
   weekPhaseOverride,
   weekFocusOverride,
   onUpdateWeekPhase,
@@ -110,6 +123,11 @@ export function WeekAccordion({
   const [isOpen, setIsOpen] = useState(false);
   const [editingPhase, setEditingPhase] = useState(false);
   const [editingFocus, setEditingFocus] = useState(false);
+
+  const weekDates = week.days.map((d, i) => ({
+    label: d.day,
+    date: toISODateLocal(getDateForDay(week.startDate, i)),
+  }));
 
   const effectivePhase = weekPhaseOverride || week.phase;
   const effectiveFocus = weekFocusOverride || week.focus;
@@ -300,19 +318,25 @@ export function WeekAccordion({
               const date = getDateForDay(week.startDate, dayIndex);
 
               // Planned session i pairs with the logged session of index i; one not logged
-              // yet shows as a "ghost" that becomes real on edit. Sessions added beyond the
-              // plan follow, described by the day's main workout.
+              // yet shows as a "ghost" that becomes real on edit, one removed not at all.
+              // Sessions added beyond the plan follow, described by the day's main workout
+              // or, when moved in from another day, by their own.
               const planned = plannedSessions(day);
               const items = [
                 ...planned.map((p, i) => {
+                  if (isRemovedSlot(sessions, i)) return null;
                   const session = sessions.find(s => s.sessionIndex === i);
                   if (session) return { plan: p, session, isGhost: false };
                   if (p.type === 'rest') return null;
                   return { plan: p, session: buildGhostSession(p.type, i), isGhost: true };
                 }),
                 ...sessions
-                  .filter(s => s.sessionIndex >= planned.length)
-                  .map(session => ({ plan: day, session, isGhost: false })),
+                  .filter(s => s.sessionIndex >= planned.length && !s.removed)
+                  .map(session => ({
+                    plan: session.movedFrom ? movedPlan(day, session) : day,
+                    session,
+                    isGhost: false,
+                  })),
               ].filter((item): item is NonNullable<typeof item> => item !== null);
 
               return (
@@ -323,7 +347,9 @@ export function WeekAccordion({
                       <span className="font-bold text-gray-800">{day.day}</span>
                       <span className="text-xs text-gray-500">{formatDateShort(date)}</span>
                       {items.length === 0 && (
-                        <span className="text-xs text-gray-500 italic truncate">😴 {day.workout}</span>
+                        <span className="text-xs text-gray-500 italic truncate">
+                          😴 {planned.every(p => p.type === 'rest') ? day.workout : 'Prosto'}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -337,8 +363,11 @@ export function WeekAccordion({
                       session={session}
                       isGhost={isGhost}
                       planId={planId}
+                      weekDates={weekDates}
+                      planRange={planRange}
                       onUpdate={(data) => onUpdateSession(week.week, dayIndex, session.sessionIndex, data)}
                       onDelete={() => onDeleteSession(week.week, dayIndex, session.sessionIndex)}
+                      onMove={(date, data) => onMoveSession(week.week, dayIndex, session.sessionIndex, date, data)}
                     />
                   ))}
 

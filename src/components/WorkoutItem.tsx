@@ -9,6 +9,7 @@ import {
   parseDuration,
   getDateForDay,
   formatDateShort,
+  formatDayLabel,
 } from '../types';
 import { fetchStravaData } from '../lib/strava';
 
@@ -21,8 +22,13 @@ interface WorkoutItemProps {
   session: WorkoutProgress;
   isGhost: boolean;
   planId: string;
+  // The days of this week, as move targets.
+  weekDates: { label: string; date: string }[];
+  // First and last day of the plan, YYYY-MM-DD.
+  planRange: { min: string; max: string };
   onUpdate: (data: SessionUpdate) => void;
   onDelete: () => void;
+  onMove: (date: string, data: SessionUpdate) => void;
 }
 
 const activityLabels: Record<ActivityType, string> = {
@@ -87,10 +93,15 @@ export function WorkoutItem({
   dayIndex,
   session,
   isGhost,
+  weekDates,
+  planRange,
   onUpdate,
   onDelete,
+  onMove,
 }: WorkoutItemProps) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const [showMove, setShowMove] = useState(false);
+  const [moveDate, setMoveDate] = useState('');
 
   // Local edit state mirrors `session` until the user saves.
   const [localData, setLocalData] = useState<WorkoutProgress>(session);
@@ -213,6 +224,21 @@ export function WorkoutItem({
     setStravaLoading(false);
   };
 
+  // Moves the session as it stands, unsaved edits included, with the text shown for it.
+  const handleMove = (date: string) => {
+    if (!date || date === weekDates[dayIndex]?.date) return;
+    const seconds = parseDuration(durationInput);
+    onMove(date, stripSessionIndex({
+      ...localData,
+      actualWorkout: displayedWorkout,
+      durationSeconds: seconds || localData.durationSeconds || undefined,
+    }));
+    setHasChanges(false);
+    setShowMove(false);
+    setMoveDate('');
+    setIsExpanded(false);
+  };
+
   const handleSave = () => {
     commit();
     setHasChanges(false);
@@ -289,7 +315,13 @@ export function WorkoutItem({
             {badgeInfo.label}
           </span>
 
-          {!isGhost && session.sessionIndex > 0 && (
+          {session.movedFrom && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-purple-50 text-purple-700">
+              ↪ iz {formatDayLabel(session.movedFrom)}
+            </span>
+          )}
+
+          {!isGhost && !session.movedFrom && session.sessionIndex > 0 && (
             <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-indigo-50 text-indigo-700">
               #{session.sessionIndex + 1}
             </span>
@@ -570,6 +602,45 @@ export function WorkoutItem({
             />
           </div>
 
+          {showMove && (
+            <div className="p-3 bg-purple-50 rounded-lg border border-purple-200 space-y-3">
+              <p className="text-sm font-medium text-purple-800">Premakni na:</p>
+              <div className="flex flex-wrap gap-2">
+                {weekDates.map((d, idx) => idx !== dayIndex && (
+                  <button
+                    key={d.date}
+                    onClick={() => handleMove(d.date)}
+                    className="px-3 py-1.5 text-sm font-medium bg-white border border-purple-300 text-purple-700 hover:bg-purple-100 rounded-lg transition-colors"
+                  >
+                    {d.label} <span className="text-purple-400 font-normal">{formatDateShort(new Date(`${d.date}T00:00:00`))}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-purple-700">Drug dan:</span>
+                <input
+                  type="date"
+                  value={moveDate}
+                  min={planRange.min}
+                  max={planRange.max}
+                  onChange={(e) => setMoveDate(e.target.value)}
+                  className="px-3 py-1.5 border border-purple-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                />
+                <button
+                  onClick={() => handleMove(moveDate)}
+                  disabled={!moveDate || moveDate === weekDates[dayIndex]?.date}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                    moveDate && moveDate !== weekDates[dayIndex]?.date
+                      ? 'bg-purple-600 text-white hover:bg-purple-700'
+                      : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                  }`}
+                >
+                  Premakni
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-3 pt-2">
             <button
               onClick={handleSave}
@@ -588,18 +659,27 @@ export function WorkoutItem({
             >
               Prekliči
             </button>
-            {!isGhost && (
-              <button
-                onClick={() => {
-                  if (confirm('Izbrišem to aktivnost?')) onDelete();
-                }}
-                className="px-3 py-2 rounded-lg text-sm font-medium bg-white border border-red-200 text-red-600 hover:bg-red-50 transition-colors"
-                title="Izbriši aktivnost"
-              >
-                🗑️ Izbriši
-              </button>
-            )}
             <div className="flex-1" />
+            <button
+              onClick={() => setShowMove(v => !v)}
+              className={`px-3 py-2 rounded-lg text-sm font-medium border transition-colors ${
+                showMove
+                  ? 'bg-purple-100 border-purple-300 text-purple-800'
+                  : 'bg-white border-purple-200 text-purple-700 hover:bg-purple-50'
+              }`}
+              title="Premakni na drug dan"
+            >
+              📅 Premakni
+            </button>
+            <button
+              onClick={() => {
+                if (confirm('Izbrišem ta trening?')) onDelete();
+              }}
+              className="px-3 py-2 rounded-lg text-sm font-medium bg-white border border-red-200 text-red-600 hover:bg-red-50 transition-colors"
+              title="Izbriši trening"
+            >
+              🗑️ Izbriši
+            </button>
           </div>
         </div>
       )}

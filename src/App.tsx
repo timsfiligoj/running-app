@@ -1,6 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import { trainingPlans } from './data/trainingPlans';
-import { ProgressData, WorkoutProgress, dayKey, plannedSessions, sessionsByPlanned } from './types';
+import {
+  ProgressData,
+  WorkoutProgress,
+  dayKey,
+  plannedSessions,
+  sessionsByPlanned,
+  getDateForDay,
+  toISODateLocal,
+} from './types';
 import { Header } from './components/Header';
 import { ProgressBar } from './components/ProgressBar';
 import { WeekAccordion } from './components/WeekAccordion';
@@ -24,6 +32,8 @@ interface DbRow {
   strava_url?: string;
   // Stored as text so 64-bit Strava ids survive JSON.
   strava_activity_id?: string | null;
+  removed?: boolean;
+  moved_from?: string | null;
 }
 
 const ACTIVE_PLAN_KEY = 'activePlanId';
@@ -87,6 +97,8 @@ function App() {
     comment: row.comment,
     stravaUrl: row.strava_url,
     stravaActivityId: row.strava_activity_id ?? undefined,
+    removed: row.removed || undefined,
+    movedFrom: row.moved_from ?? undefined,
   });
 
   const insertSession = (
@@ -181,6 +193,8 @@ function App() {
         comment: data.comment || null,
         strava_url: data.stravaUrl || null,
         strava_activity_id: data.stravaActivityId ?? null,
+        removed: data.removed || false,
+        moved_from: data.movedFrom ?? null,
     });
 
     if (error) {
@@ -228,7 +242,19 @@ function App() {
     await saveSession(activePlanId, key, newSession);
   };
 
+  const plannedCount = (weekNum: number, dayIndex: number) => {
+    const day = activePlan.weeks.find(w => w.week === weekNum)?.days[dayIndex];
+    return day ? plannedSessions(day).length : 1;
+  };
+
   const handleDeleteSession = async (weekNum: number, dayIndex: number, sessionIndex: number) => {
+    // The plan is static, so a planned session is deleted by marking its slot removed;
+    // the marker carries nothing else, which also frees any Strava activity it held.
+    if (sessionIndex < plannedCount(weekNum, dayIndex)) {
+      await handleUpdateSession(weekNum, dayIndex, sessionIndex, { completed: false, removed: true });
+      return;
+    }
+
     const key = dayKey(weekNum, dayIndex);
 
     setProgressByPlan(prev => {
@@ -250,6 +276,46 @@ function App() {
     setSyncing(false);
   };
 
+  // Moves a session to any day of the plan: it leaves its own day (as a delete) and
+  // lands on the target day after the planned sessions, as a workout of its own.
+  const handleMoveSession = async (
+    weekNum: number,
+    dayIndex: number,
+    sessionIndex: number,
+    targetDate: string,
+    data: Omit<WorkoutProgress, 'sessionIndex'>,
+  ) => {
+    const week = activePlan.weeks.find(w => w.week === weekNum);
+    if (!week) return;
+    const sourceDate = toISODateLocal(getDateForDay(week.startDate, dayIndex));
+    if (targetDate === sourceDate) return;
+
+    let target: { weekNum: number; dayIndex: number } | null = null;
+    for (const w of activePlan.weeks) {
+      const i = w.days.findIndex((_, d) => toISODateLocal(getDateForDay(w.startDate, d)) === targetDate);
+      if (i >= 0) { target = { weekNum: w.week, dayIndex: i }; break; }
+    }
+    if (!target) {
+      alert('Ta datum ni v načrtu.');
+      return;
+    }
+
+    const targetKey = dayKey(target.weekNum, target.dayIndex);
+    const existing = progress[targetKey] ?? [];
+    const nextIndex = Math.max(
+      plannedCount(target.weekNum, target.dayIndex) - 1,
+      ...existing.map(s => s.sessionIndex),
+    ) + 1;
+
+    // Source first: the unique Strava id must be free before the copy takes it.
+    await handleDeleteSession(weekNum, dayIndex, sessionIndex);
+    await handleUpdateSession(target.weekNum, target.dayIndex, nextIndex, {
+      ...data,
+      removed: false,
+      movedFrom: sourceDate,
+    });
+  };
+
   const handleUpdateWeekPhase = async (weekNum: number, phase: string) => {
     setPhasesByPlan(prev => ({
       ...prev,
@@ -264,6 +330,12 @@ function App() {
       [activePlanId]: { ...(prev[activePlanId] ?? {}), [weekNum]: focus },
     }));
     await api('PUT', '/week-overrides', { plan_id: activePlanId, week_num: weekNum, focus });
+  };
+
+  const lastWeek = activePlan.weeks[activePlan.weeks.length - 1];
+  const planRange = {
+    min: activePlan.weeks[0].startDate,
+    max: toISODateLocal(getDateForDay(lastWeek.startDate, lastWeek.days.length - 1)),
   };
 
   // Workouts = planned non-rest sessions; one counts as completed if any session
@@ -372,6 +444,8 @@ function App() {
                   onUpdateSession={handleUpdateSession}
                   onAddSession={handleAddSession}
                   onDeleteSession={handleDeleteSession}
+                  onMoveSession={handleMoveSession}
+                  planRange={planRange}
                   weekPhaseOverride={weekPhaseOverrides[week.week]}
                   weekFocusOverride={weekFocusOverrides[week.week]}
                   onUpdateWeekPhase={handleUpdateWeekPhase}

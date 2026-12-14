@@ -52,11 +52,12 @@ const now = () => new Date().toISOString();
 const PROGRESS_COLUMNS = [
   'actual_workout', 'activity_type', 'run_type', 'distance_km', 'duration_seconds',
   'elevation_meters', 'avg_heart_rate', 'comment', 'strava_url', 'strava_activity_id',
+  'moved_from',
 ] as const;
 
 async function listProgress(env: Env) {
   const { results } = await env.DB.prepare('SELECT * FROM workout_progress').all();
-  return results.map(r => ({ ...r, completed: !!r.completed, skipped: !!r.skipped }));
+  return results.map(r => ({ ...r, completed: !!r.completed, skipped: !!r.skipped, removed: !!r.removed }));
 }
 
 async function upsertProgress(env: Env, body: Record<string, unknown>) {
@@ -71,13 +72,17 @@ async function upsertProgress(env: Env, body: Record<string, unknown>) {
     if (v === undefined || v === null || v === '') return null;
     return c === 'strava_activity_id' ? String(v) : v;
   });
-  const cols = ['plan_id', 'id', 'session_index', 'completed', 'skipped', ...PROGRESS_COLUMNS, 'updated_at'];
+  const cols = ['plan_id', 'id', 'session_index', 'completed', 'skipped', 'removed', ...PROGRESS_COLUMNS, 'updated_at'];
   const updates = cols.slice(3).map(c => `${c} = excluded.${c}`).join(', ');
   await env.DB.prepare(
     `INSERT INTO workout_progress (${cols.join(', ')})
      VALUES (${cols.map(() => '?').join(', ')})
      ON CONFLICT (plan_id, id, session_index) DO UPDATE SET ${updates}`,
-  ).bind(plan_id, id, session_index, body.completed ? 1 : 0, body.skipped ? 1 : 0, ...values, now()).run();
+  ).bind(
+    plan_id, id, session_index,
+    body.completed ? 1 : 0, body.skipped ? 1 : 0, body.removed ? 1 : 0,
+    ...values, now(),
+  ).run();
 }
 
 async function deleteProgress(env: Env, url: URL) {

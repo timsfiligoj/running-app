@@ -16,18 +16,42 @@ export const plannedSessions = (day: Day): Day[] => [
   ...(day.extra ?? []).map(s => ({ day: day.day, ...s })),
 ];
 
+/** A session moved in from another day, described as a planned session of its own. */
+export const movedPlan = (day: Day, session: WorkoutProgress): Day => ({
+  day: day.day,
+  type: session.runType ?? session.activityType ?? 'other',
+  workout: session.actualWorkout ?? '',
+});
+
+/** Whether the athlete removed (deleted or moved away) planned session `index`. */
+export const isRemovedSlot = (sessions: WorkoutProgress[], index: number) =>
+  sessions.some(s => s.sessionIndex === index && s.removed);
+
 /**
  * Pairs each planned session of a day with the logged sessions that count for it:
  * extra[i] with session i + 1; the main workout with session 0 and anything added
  * beyond the plan. For a day without extras that is simply every session.
+ * A removed planned session drops out unless something else still counts for it;
+ * a session moved in from another day is a unit of its own.
  */
 export const sessionsByPlanned = (day: Day, sessions: WorkoutProgress[]) => {
   const planned = plannedSessions(day);
-  return planned.map((plan, i) => ({
-    plan,
-    sessions: sessions.filter(s =>
-      i === 0 ? s.sessionIndex === 0 || s.sessionIndex >= planned.length : s.sessionIndex === i),
-  }));
+  const live = sessions.filter(s => !s.removed);
+  const fromPlan = planned
+    .map((plan, i) => ({
+      plan,
+      removed: isRemovedSlot(sessions, i),
+      sessions: live.filter(s =>
+        i === 0
+          ? s.sessionIndex === 0 || (s.sessionIndex >= planned.length && !s.movedFrom)
+          : s.sessionIndex === i),
+    }))
+    .filter(u => !u.removed || u.sessions.length > 0)
+    .map(({ plan, sessions }) => ({ plan, sessions }));
+  const movedIn = live
+    .filter(s => s.sessionIndex >= planned.length && s.movedFrom)
+    .map(s => ({ plan: movedPlan(day, s), sessions: [s] }));
+  return [...fromPlan, ...movedIn];
 };
 
 export interface Week {
@@ -89,6 +113,10 @@ export interface WorkoutProgress {
   comment?: string;
   stravaUrl?: string;
   stravaActivityId?: string;
+  // A planned session deleted or moved away: the row only marks its slot as gone.
+  removed?: boolean;
+  // YYYY-MM-DD of the day this session was moved from.
+  movedFrom?: string;
 }
 
 // Keyed by `${weekNum}-${dayIndex}`. Sessions sorted ascending by sessionIndex.
@@ -406,6 +434,13 @@ export function formatDateShort(date: Date): string {
   const day = date.getDate();
   const months = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'avg', 'sep', 'okt', 'nov', 'dec'];
   return `${day}. ${months[date.getMonth()]}`;
+}
+
+// "Pon 14. dec" for a YYYY-MM-DD date
+export function formatDayLabel(iso: string): string {
+  const date = new Date(`${iso}T00:00:00`);
+  const days = ['Ned', 'Pon', 'Tor', 'Sre', 'Čet', 'Pet', 'Sob'];
+  return `${days[date.getDay()]} ${formatDateShort(date)}`;
 }
 
 // YYYY-MM-DD in local time
