@@ -77,6 +77,9 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [stravaNote, setStravaNote] = useState<{ text: string; isError: boolean } | null>(null);
   const lastStravaSync = useRef(0);
+  const stravaRunning = useRef(false);
+  const [stravaBusy, setStravaBusy] = useState(false);
+  const [stravaCheckedAt, setStravaCheckedAt] = useState<Date | null>(null);
   // Saves in flight, and a count of all saves so far: a load that overlaps one is stale.
   const pendingSaves = useRef(0);
   const saveCount = useRef(0);
@@ -190,15 +193,12 @@ function App() {
   }, []);
 
   // Loads the log, then attaches new Strava runs and strength sessions to it.
-  const loadAndSync = useCallback(async () => {
-    const logged = await loadProgress();
-    if (!logged || Date.now() - lastStravaSync.current < STRAVA_SYNC_INTERVAL_MS) return;
-    lastStravaSync.current = Date.now();
-
+  // `manual` is the refresh button: it skips the interval and always answers.
+  const syncStrava = useCallback(async (logged: Record<string, ProgressData>, manual: boolean) => {
     const fail = (reason: string | null) => {
       console.error('Strava sync failed:', reason);
       lastStravaSync.current = 0;
-      setStravaNote({ text: 'Strava se ni sinhronizirala. Poskusim znova, ko se vrneš na zavihek.', isError: true });
+      setStravaNote({ text: 'Strava se ni sinhronizirala. Poskusi znova z gumbom Osveži.', isError: true });
     };
 
     // A day early, because Strava reads the date as UTC midnight; the planner cuts by local day.
@@ -222,10 +222,31 @@ function App() {
     }
     if (added.length > 0) await loadProgress();
     if (failed) return fail(failed);
-    setStravaNote(prev => (added.length > 0
-      ? { text: `Iz Strave dodano: ${added.map(describeImport).join(', ')}`, isError: false }
-      : prev?.isError ? null : prev));
+    setStravaCheckedAt(new Date());
+    setStravaNote(prev => {
+      if (added.length > 0) return { text: `Iz Strave dodano: ${added.map(describeImport).join(', ')}`, isError: false };
+      if (manual) return { text: 'Na Stravi ni novih tekov ali treningov moči', isError: false };
+      return prev?.isError ? null : prev;
+    });
   }, [loadProgress]);
+
+  const loadAndSync = useCallback(async (manual = false) => {
+    if (manual) setStravaBusy(true);
+    const logged = await loadProgress();
+    if (stravaRunning.current) return; // the running sync clears the busy state
+    const due = manual || Date.now() - lastStravaSync.current >= STRAVA_SYNC_INTERVAL_MS;
+    if (logged && due) {
+      stravaRunning.current = true;
+      lastStravaSync.current = Date.now();
+      setStravaBusy(true);
+      try {
+        await syncStrava(logged, manual);
+      } finally {
+        stravaRunning.current = false;
+      }
+    }
+    setStravaBusy(false);
+  }, [loadProgress, syncStrava]);
 
   useEffect(() => {
     loadAndSync();
@@ -506,17 +527,33 @@ function App() {
         {/* Header */}
         <Header plan={activePlan} syncing={syncing} />
 
-        {stravaNote && (
-          <p
-            role="status"
-            className={`mb-4 px-4 py-2 rounded-lg text-sm border ${
-              stravaNote.isError
+        {/* Strava sync; the form page has a refresh of its own */}
+        {view === 'plan' && (
+          <div
+            className={`mb-4 pl-4 pr-2 py-2 rounded-lg text-sm border flex items-center justify-between gap-3 ${
+              stravaNote?.isError
                 ? 'bg-red-50 border-red-200 text-red-700'
-                : 'bg-green-50 border-green-200 text-green-700'
+                : stravaNote
+                  ? 'bg-green-50 border-green-200 text-green-700'
+                  : 'bg-white border-gray-200 text-gray-500'
             }`}
           >
-            {stravaNote.text}
-          </p>
+            <p role="status" className="min-w-0">
+              {stravaBusy ? 'Preverjam Stravo…' : stravaNote?.text ?? 'Strava'}
+              {!stravaBusy && stravaCheckedAt && !stravaNote?.isError && (
+                <span className="opacity-75">
+                  {' '}· preverjeno ob {stravaCheckedAt.toLocaleTimeString('sl-SI', { hour: '2-digit', minute: '2-digit' })}
+                </span>
+              )}
+            </p>
+            <button
+              onClick={() => loadAndSync(true)}
+              disabled={stravaBusy}
+              className="flex-shrink-0 px-3 py-1.5 rounded-md text-sm font-medium bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 disabled:opacity-50 transition-colors"
+            >
+              Osveži
+            </button>
+          </div>
         )}
 
         {view === 'form' ? (
