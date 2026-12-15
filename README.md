@@ -34,6 +34,7 @@ Aplikacija za sledenje 11-tedenskemu programu priprave na Istrski polmaraton s c
 - **Strava URL** - povezava do aktivnosti
 
 ### Integracije
+- **Samodejni uvoz iz Strave** - ob odprtju appke se novi teki (tudi trak) in treningi moči sami vpišejo in odkljukajo (`src/lib/stravaSync.ts`)
 - **Strava integracija** - avtomatski uvoz podatkov iz Strava aktivnosti (razdalja, čas)
 - **Sinhronizacija med napravami** - podatki se ob vrnitvi na zavihek osvežijo (Cloudflare D1)
 
@@ -89,7 +90,7 @@ npx wrangler d1 export running-app --remote --output backup.sql   # varnostna ko
 ```
 
 Shema je v `worker/schema.sql`. Endpointi: `GET/PUT/DELETE /progress`, `GET/PUT /week-overrides`,
-`POST /strava-activities`, `POST /fetch-strava`.
+`POST /strava-activities`, `POST /fetch-strava`, `GET /strava-imports`, `POST /strava-import`.
 
 ## Struktura projekta
 

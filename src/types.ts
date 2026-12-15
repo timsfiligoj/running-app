@@ -99,6 +99,22 @@ export type ActivityType = 'run' | 'strength' | 'bike' | 'rest' | 'other';
 // Run type for running activities
 export type RunType = 'easy' | 'tempo' | 'intervals' | 'long' | 'hills' | 'test' | 'race';
 
+/** Derive activity / run type from the planned workout type string. */
+export const defaultsFromPlannedType = (plannedType: string): { activityType: ActivityType; runType?: RunType } => {
+  const runTypes: string[] = ['intervals', 'tempo', 'easy', 'long', 'hills', 'test', 'race', 'activation'];
+
+  if (runTypes.includes(plannedType)) {
+    return {
+      activityType: 'run',
+      runType: plannedType === 'activation' ? 'easy' : (plannedType as RunType),
+    };
+  }
+  if (plannedType === 'strength') return { activityType: 'strength' };
+  if (plannedType === 'bike') return { activityType: 'bike' };
+  if (plannedType === 'rest') return { activityType: 'rest' };
+  return { activityType: 'other' };
+};
+
 export interface WorkoutProgress {
   sessionIndex: number; // 0 = planned slot, 1+ = additional sessions
   completed: boolean;
@@ -423,7 +439,8 @@ export function parseDuration(str: string): number {
 
 // Helper to get date for a specific day in a week
 export function getDateForDay(weekStartDate: string, dayIndex: number): Date {
-  const start = new Date(weekStartDate);
+  // With a time, so it parses as local midnight; a bare date is UTC, a day early in the Americas.
+  const start = new Date(`${weekStartDate}T00:00:00`);
   const date = new Date(start);
   date.setDate(start.getDate() + dayIndex);
   return date;

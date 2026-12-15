@@ -37,6 +37,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_workout_progress_strava_activity_id
   ON workout_progress (strava_activity_id)
   WHERE strava_activity_id IS NOT NULL;
 
+-- Every activity the automatic Strava sync is done with: attached by it, or unlinked or
+-- deleted by the athlete. Kept apart from the session, so a deleted one does not return.
+CREATE TABLE IF NOT EXISTS strava_imports (
+  activity_id TEXT PRIMARY KEY,
+  imported_at TEXT NOT NULL
+);
+
 -- Last Strava refresh of the #forma page, as one JSON blob per key, so the page
 -- keeps that state across reloads and devices instead of the bundled snapshot.
 CREATE TABLE IF NOT EXISTS snapshots (

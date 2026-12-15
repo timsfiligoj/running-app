@@ -3,9 +3,8 @@ import {
   Week,
   ProgressData,
   WorkoutProgress,
-  ActivityType,
-  RunType,
   dayKey,
+  defaultsFromPlannedType,
   plannedSessions,
   sessionsByPlanned,
   movedPlan,
@@ -42,25 +41,9 @@ interface WeekAccordionProps {
   onUpdateWeekFocus?: (weekNum: number, focus: string) => void;
 }
 
-// Derive activity / run type from the planned workout type string.
-const getDefaultsFromPlannedType = (plannedType: string): { activityType: ActivityType; runType?: RunType } => {
-  const runTypes: string[] = ['intervals', 'tempo', 'easy', 'long', 'hills', 'test', 'race', 'activation'];
-
-  if (runTypes.includes(plannedType)) {
-    return {
-      activityType: 'run',
-      runType: plannedType === 'activation' ? 'easy' : (plannedType as RunType),
-    };
-  }
-  if (plannedType === 'strength') return { activityType: 'strength' };
-  if (plannedType === 'bike') return { activityType: 'bike' };
-  if (plannedType === 'rest') return { activityType: 'rest' };
-  return { activityType: 'other' };
-};
-
 // Build a synthetic "ghost" session (no DB row yet) for a planned workout not logged yet.
 const buildGhostSession = (plannedType: string, sessionIndex: number): WorkoutProgress => {
-  const defaults = getDefaultsFromPlannedType(plannedType);
+  const defaults = defaultsFromPlannedType(plannedType);
   return {
     sessionIndex,
     completed: false,

@@ -5,13 +5,14 @@ import {
   ActivityType,
   RunType,
   calculatePace,
+  defaultsFromPlannedType,
   formatDuration,
   parseDuration,
   getDateForDay,
   formatDateShort,
   formatDayLabel,
 } from '../types';
-import { fetchStravaData } from '../lib/strava';
+import { extractStravaActivityId, fetchStravaData } from '../lib/strava';
 
 type SessionUpdate = Omit<WorkoutProgress, 'sessionIndex'>;
 
@@ -67,20 +68,6 @@ const activityTypeColors: Record<ActivityType, string> = {
   other: 'bg-slate-100 text-slate-700',
 };
 
-const getDefaultsFromPlannedType = (plannedType: string): { activityType: ActivityType; runType?: RunType } => {
-  const runTypes: string[] = ['intervals', 'tempo', 'easy', 'long', 'hills', 'test', 'race', 'activation'];
-  if (runTypes.includes(plannedType)) {
-    return {
-      activityType: 'run',
-      runType: plannedType === 'activation' ? 'easy' : (plannedType as RunType),
-    };
-  }
-  if (plannedType === 'strength') return { activityType: 'strength' };
-  if (plannedType === 'bike') return { activityType: 'bike' };
-  if (plannedType === 'rest') return { activityType: 'rest' };
-  return { activityType: 'other' };
-};
-
 const stripSessionIndex = (s: WorkoutProgress): SessionUpdate => {
   const { sessionIndex: _omit, ...rest } = s;
   void _omit;
@@ -119,10 +106,29 @@ export function WorkoutItem({
     }
   }, [session, hasChanges]);
 
+  // A Strava import that lands while this session is being edited: take its data into
+  // the edit wherever the athlete entered nothing, or saving would wipe it.
+  useEffect(() => {
+    if (!hasChanges || !session.stravaActivityId) return;
+    setLocalData(prev => (prev.stravaUrl ? prev : {
+      ...prev,
+      completed: session.completed,
+      distanceKm: prev.distanceKm ?? session.distanceKm,
+      durationSeconds: prev.durationSeconds ?? session.durationSeconds,
+      elevationMeters: prev.elevationMeters ?? session.elevationMeters,
+      avgHeartRate: prev.avgHeartRate ?? session.avgHeartRate,
+      stravaUrl: session.stravaUrl,
+      stravaActivityId: session.stravaActivityId,
+    }));
+    setDurationInput(prev => prev || (session.durationSeconds ? formatDuration(session.durationSeconds) : ''));
+    // Only when the import arrives, not on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.stravaActivityId]);
+
   const date = getDateForDay(weekStartDate, dayIndex);
   const dateStr = formatDateShort(date);
 
-  const defaults = getDefaultsFromPlannedType(day.type);
+  const defaults = defaultsFromPlannedType(day.type);
   const effectiveActivityType: ActivityType = localData.activityType ?? defaults.activityType;
   const effectiveRunType = localData.runType ?? defaults.runType;
 
@@ -196,7 +202,9 @@ export function WorkoutItem({
   const handleCommentChange = (value: string) => updateLocalData({ comment: value });
   const handleActualWorkoutChange = (value: string) => updateLocalData({ actualWorkout: value });
   const handleStravaUrlChange = (value: string) => {
-    updateLocalData({ stravaUrl: value });
+    // The stored id belongs to the link it came with; a different link must not keep it.
+    const sameActivity = extractStravaActivityId(value) === localData.stravaActivityId;
+    updateLocalData({ stravaUrl: value, stravaActivityId: sameActivity ? localData.stravaActivityId : undefined });
     setStravaError(null);
   };
 

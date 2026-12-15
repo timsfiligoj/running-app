@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { trainingPlans } from './data/trainingPlans';
 import {
   ProgressData,
@@ -13,7 +13,9 @@ import { Header } from './components/Header';
 import { ProgressBar } from './components/ProgressBar';
 import { WeekAccordion } from './components/WeekAccordion';
 import { FormAnalysis } from './components/FormAnalysis';
-import { api } from './lib/api';
+import { api, type ApiResult } from './lib/api';
+import { fetchStravaActivities } from './lib/strava';
+import { AUTO_SYNC_START, nextSessionIndex, planStravaImports, type StravaImport } from './lib/stravaSync';
 
 interface DbRow {
   id: string;
@@ -38,6 +40,19 @@ interface DbRow {
 
 const ACTIVE_PLAN_KEY = 'activePlanId';
 
+/** Returning to the tab more often than this does not ask Strava again. */
+const STRAVA_SYNC_INTERVAL_MS = 60_000;
+/** How far back a sync looks, so the request stays one page however long the season. */
+const STRAVA_SYNC_DAYS = 60;
+
+/** The day before a YYYY-MM-DD date. */
+const dayBefore = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+
+const describeImport = (i: StravaImport) =>
+  i.activity_type === 'strength'
+    ? 'moč'
+    : i.distance_km ? `tek ${i.distance_km.toFixed(1).replace('.', ',')} km` : 'tek';
+
 type View = 'plan' | 'form';
 
 /** The form-analysis page is addressable as #forma so it can be bookmarked. */
@@ -60,6 +75,11 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stravaNote, setStravaNote] = useState<{ text: string; isError: boolean } | null>(null);
+  const lastStravaSync = useRef(0);
+  // Saves in flight, and a count of all saves so far: a load that overlaps one is stale.
+  const pendingSaves = useRef(0);
+  const saveCount = useRef(0);
 
   const activePlan = trainingPlans.find(p => p.id === activePlanId) ?? trainingPlans[0];
   const progress = progressByPlan[activePlanId] ?? {};
@@ -114,13 +134,22 @@ function App() {
 
   const loadProgress = useCallback(async () => {
     try {
-      const { data, error: dbError } = await api<DbRow[]>('GET', '/progress');
+      // An answer that overlaps a save may hold the state from before it, and would put
+      // that back on screen; ask again once the save is through.
+      let result: ApiResult<DbRow[]> = { data: null, error: null };
+      for (let attempt = 0; attempt < 20; attempt++) {
+        if (pendingSaves.current > 0) await new Promise(resolve => setTimeout(resolve, 150));
+        const before = saveCount.current;
+        result = await api<DbRow[]>('GET', '/progress');
+        if (pendingSaves.current === 0 && saveCount.current === before) break;
+      }
+      const { data, error: dbError } = result;
 
       if (dbError) {
         console.error('Error loading progress:', dbError);
         setError(`Napaka pri povezavi: ${dbError}`);
         setLoading(false);
-        return;
+        return null;
       }
 
       const grouped: Record<string, ProgressData> = {};
@@ -133,9 +162,11 @@ function App() {
       });
       setProgressByPlan(grouped);
       setError(null);
+      return grouped;
     } catch (err) {
       console.error('Unexpected error:', err);
       setError('Nepričakovana napaka pri nalaganju');
+      return null;
     } finally {
       setLoading(false);
     }
@@ -158,25 +189,73 @@ function App() {
     }
   }, []);
 
+  // Loads the log, then attaches new Strava runs and strength sessions to it.
+  const loadAndSync = useCallback(async () => {
+    const logged = await loadProgress();
+    if (!logged || Date.now() - lastStravaSync.current < STRAVA_SYNC_INTERVAL_MS) return;
+    lastStravaSync.current = Date.now();
+
+    const fail = (reason: string | null) => {
+      console.error('Strava sync failed:', reason);
+      lastStravaSync.current = 0;
+      setStravaNote({ text: 'Strava se ni sinhronizirala. Poskusim znova, ko se vrneš na zavihek.', isError: true });
+    };
+
+    // A day early, because Strava reads the date as UTC midnight; the planner cuts by local day.
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+    const after = [daysAgo(STRAVA_SYNC_DAYS), dayBefore(AUTO_SYNC_START)].sort()[1];
+    const [strava, handled] = await Promise.all([
+      fetchStravaActivities(after, undefined, undefined, 'list'),
+      api<string[]>('GET', '/strava-imports'),
+    ]);
+    if (strava.error || !strava.data || !('activities' in strava.data)) return fail(strava.error);
+    if (handled.error || !handled.data) return fail(handled.error);
+
+    const done = new Set(handled.data);
+    const imports = planStravaImports(strava.data.activities.filter(a => !done.has(a.id)), logged, trainingPlans);
+    const added: StravaImport[] = [];
+    let failed: string | null = null;
+    for (const row of imports) {
+      const { data, error } = await api<{ imported: boolean }>('POST', '/strava-import', row);
+      if (error) failed = error;
+      else if (data?.imported) added.push(row);
+    }
+    if (added.length > 0) await loadProgress();
+    if (failed) return fail(failed);
+    setStravaNote(prev => (added.length > 0
+      ? { text: `Iz Strave dodano: ${added.map(describeImport).join(', ')}`, isError: false }
+      : prev?.isError ? null : prev));
+  }, [loadProgress]);
+
   useEffect(() => {
-    loadProgress();
+    loadAndSync();
     loadWeekOverrides();
-  }, [loadProgress, loadWeekOverrides]);
+  }, [loadAndSync, loadWeekOverrides]);
 
   // Pick up edits made on another device when the tab comes back into view.
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        loadProgress();
+        loadAndSync();
         loadWeekOverrides();
       }
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [loadProgress, loadWeekOverrides]);
+  }, [loadAndSync, loadWeekOverrides]);
 
-  const saveSession = async (planId: string, key: string, data: WorkoutProgress) => {
+  const beginSave = () => {
+    pendingSaves.current += 1;
+    saveCount.current += 1;
     setSyncing(true);
+  };
+  const endSave = () => {
+    pendingSaves.current -= 1;
+    setSyncing(pendingSaves.current > 0);
+  };
+
+  const saveSession = async (planId: string, key: string, data: WorkoutProgress, knownStravaId?: string) => {
+    beginSave();
     const { error } = await api('PUT', '/progress', {
         id: key,
         plan_id: planId,
@@ -193,6 +272,9 @@ function App() {
         comment: data.comment || null,
         strava_url: data.stravaUrl || null,
         strava_activity_id: data.stravaActivityId ?? null,
+        // What this session was linked to when last loaded, so the Worker can tell an
+        // unlinked session from one whose Strava import this page has not seen yet.
+        known_strava_activity_id: knownStravaId ?? null,
         removed: data.removed || false,
         moved_from: data.movedFrom ?? null,
     });
@@ -200,7 +282,7 @@ function App() {
     if (error) {
       console.error('Error saving session:', error);
     }
-    setSyncing(false);
+    endSave();
   };
 
   const handleUpdateSession = async (
@@ -211,23 +293,21 @@ function App() {
   ) => {
     const key = dayKey(weekNum, dayIndex);
     const session: WorkoutProgress = { ...data, sessionIndex };
+    const knownStravaId = progress[key]?.find(s => s.sessionIndex === sessionIndex)?.stravaActivityId;
 
     setProgressByPlan(prev => ({
       ...prev,
       [activePlanId]: insertSession(prev[activePlanId] ?? {}, key, session),
     }));
 
-    await saveSession(activePlanId, key, session);
+    await saveSession(activePlanId, key, session, knownStravaId);
   };
 
   const handleAddSession = async (weekNum: number, dayIndex: number) => {
     const key = dayKey(weekNum, dayIndex);
     const existing = progress[key] ?? [];
-    // Skip past the planned sessions so an added activity doesn't take a planned slot.
     const day = activePlan.weeks.find(w => w.week === weekNum)?.days[dayIndex];
-    const planned = day ? plannedSessions(day) : [];
-    const lastPlanned = planned.reduce((last, p, i) => (p.type !== 'rest' ? i : last), -1);
-    const nextIndex = Math.max(lastPlanned, ...existing.map(s => s.sessionIndex)) + 1;
+    const nextIndex = nextSessionIndex(day ? plannedSessions(day) : [], existing);
     const newSession: WorkoutProgress = {
       sessionIndex: nextIndex,
       completed: false,
@@ -266,14 +346,14 @@ function App() {
       return { ...prev, [activePlanId]: nextBucket };
     });
 
-    setSyncing(true);
+    beginSave();
     const params = new URLSearchParams({ plan_id: activePlanId, id: key, session_index: String(sessionIndex) });
     const { error } = await api('DELETE', `/progress?${params}`);
 
     if (error) {
       console.error('Error deleting session:', error);
     }
-    setSyncing(false);
+    endSave();
   };
 
   // Moves a session to any day of the plan: it leaves its own day (as a delete) and
@@ -425,6 +505,19 @@ function App() {
 
         {/* Header */}
         <Header plan={activePlan} syncing={syncing} />
+
+        {stravaNote && (
+          <p
+            role="status"
+            className={`mb-4 px-4 py-2 rounded-lg text-sm border ${
+              stravaNote.isError
+                ? 'bg-red-50 border-red-200 text-red-700'
+                : 'bg-green-50 border-green-200 text-green-700'
+            }`}
+          >
+            {stravaNote.text}
+          </p>
+        )}
 
         {view === 'form' ? (
           <FormAnalysis />

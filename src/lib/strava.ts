@@ -36,6 +36,10 @@ export interface StravaActivityItem {
   name: string;
   type: string;
   date: string;
+  /** Start in the athlete's own time zone; `date` is UTC. */
+  localDate?: string;
+  /** Strava's run label: 1 race, 2 long run, 3 workout. */
+  workoutTypeCode?: number | null;
   distanceKm: number;
   durationSeconds: number;
   elevationMeters: number;
