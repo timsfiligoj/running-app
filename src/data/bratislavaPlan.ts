@@ -20,11 +20,10 @@ import { TrainingPlan } from '../types';
 //  - Spreminjanje hitrosti: 1 km @ 4:30 / 1 km @ 5:20
 //
 // Moč (Jakob Cigale, dogovor 24.11.) kot ločene seje (Day.extra):
-//  - T1–T6: 3× na teden — Tor, Čet, Sob.
-//  - T7–T11: 2× na teden — Tor, Čet.
+//  - T1–T11: 2× na teden — Tor, Čet (Tim 22.12.: Pon in Sob čisti odmor).
 //  - T12–T13: 1× na teden (Tor), manj ponovitev.
 //  - Zadnja lahka moč Čet 1.4. (10 dni pred tekmo).
-//  - Benove "vaje za moč" ob srednem krosu so Core.
+//  - Benove "vaje za moč" ob srednem krosu so vključene v Core Tor/Čet.
 //  - Stopnjevanje: vsak teden +2 ponovitvi; pri 12 nazaj na 8 in breme
 //    največ +5 kg. Plyo po občutku. Tek ima prednost.
 // ============================================================
@@ -42,15 +41,15 @@ export const bratislavaPlan: TrainingPlan = {
       week: 1,
       title: '28. dec – 3. jan',
       phase: 'TEDEN 1: ZAČETEK BLOKA',
-      focus: 'Ritem 5 tekov na teden. Moč 3× na teden (Tor, Čet, Sob). ~56 km',
+      focus: 'Ritem 5 tekov na teden. Moč 2× na teden (Tor, Čet). ~56 km',
       startDate: '2026-12-28',
       days: [
         { day: 'Pon', type: 'rest', workout: 'Odmor.' },
         { day: 'Tor', type: 'intervals', workout: 'Ogrevanje 3 km, raztezne vaje, 6× stopnjevani tek. 10× 200 m v 42–44" (≈ 3:30–3:40/km), odmor 50". Iztek.', extra: [{ type: 'strength', workout: 'Legs + Core.' }] },
-        { day: 'Sre', type: 'easy', workout: 'Kros 10 km po razgibanem terenu (5:00–5:20), raztezne vaje.', extra: [{ type: 'strength', workout: 'Core.' }] },
+        { day: 'Sre', type: 'easy', workout: 'Kros 10 km po razgibanem terenu (5:00–5:20), raztezne vaje.' },
         { day: 'Čet', type: 'easy', workout: 'Kros 10 km po razgibanem terenu (5:00–5:20), raztezne vaje, 6× stopnjevani tek.', extra: [{ type: 'strength', workout: 'Legs + Core.' }] },
         { day: 'Pet', type: 'tempo', workout: 'Kros 12 km: 8 km počasi (5:25–5:45) + 4 km hitreje (4:35–4:40). Raztezne vaje.' },
-        { day: 'Sob', type: 'strength', workout: 'Legs + Core.' },
+        { day: 'Sob', type: 'rest', workout: 'Odmor.' },
         { day: 'Ned', type: 'long', workout: 'Kros 16 km po razgibanem terenu (5:00–5:20), raztezne vaje, 6× stopnjevani tek.' },
       ],
     },
@@ -63,10 +62,10 @@ export const bratislavaPlan: TrainingPlan = {
       days: [
         { day: 'Pon', type: 'rest', workout: 'Odmor.' },
         { day: 'Tor', type: 'intervals', workout: 'Ogrevanje 3 km, raztezne vaje, 6× stopnjevani tek. 12× 200 m v 42–44" (≈ 3:30–3:40/km), odmor 50". Iztek.', extra: [{ type: 'strength', workout: 'Legs + Plyo + Core.' }] },
-        { day: 'Sre', type: 'easy', workout: 'Kros 12 km po razgibanem terenu (5:00–5:20), raztezne vaje.', extra: [{ type: 'strength', workout: 'Core.' }] },
+        { day: 'Sre', type: 'easy', workout: 'Kros 12 km po razgibanem terenu (5:00–5:20), raztezne vaje.' },
         { day: 'Čet', type: 'easy', workout: 'Kros 10 km po razgibanem terenu (5:00–5:20), raztezne vaje, 6× stopnjevani tek.', extra: [{ type: 'strength', workout: 'Legs + Core.' }] },
         { day: 'Pet', type: 'tempo', workout: 'Ogrevanje 3 km, raztezne vaje, 6× stopnjevanja. 6 km @ 4:20–4:25. Iztek.' },
-        { day: 'Sob', type: 'strength', workout: 'Legs + Core.' },
+        { day: 'Sob', type: 'rest', workout: 'Odmor.' },
         { day: 'Ned', type: 'long', workout: 'Kros 18 km po razgibanem terenu (5:00–5:20), raztezne vaje, 6× stopnjevani tek.' },
       ],
     },
@@ -79,10 +78,10 @@ export const bratislavaPlan: TrainingPlan = {
       days: [
         { day: 'Pon', type: 'rest', workout: 'Odmor.' },
         { day: 'Tor', type: 'intervals', workout: 'Ogrevanje 3 km, raztezne vaje, 6× stopnjevani tek. 8× 400 m v 86–90" (≈ 3:35–3:45/km), odmor 1 min. Iztek.', extra: [{ type: 'strength', workout: 'Legs + Plyo + Core.' }] },
-        { day: 'Sre', type: 'easy', workout: 'Kros 12 km po razgibanem terenu (5:00–5:20), raztezne vaje.', extra: [{ type: 'strength', workout: 'Core.' }] },
+        { day: 'Sre', type: 'easy', workout: 'Kros 12 km po razgibanem terenu (5:00–5:20), raztezne vaje.' },
         { day: 'Čet', type: 'easy', workout: 'Kros 10 km po razgibanem terenu (5:00–5:20), raztezne vaje, 6× stopnjevani tek.', extra: [{ type: 'strength', workout: 'Legs + Core.' }] },
         { day: 'Pet', type: 'tempo', workout: 'Ogrevanje 3 km, raztezne vaje, 6× stopnjevanja. 4× 2.000 m @ 4:20–4:25, odmor 2:30 min. Iztek.' },
-        { day: 'Sob', type: 'strength', workout: 'Legs + Core.' },
+        { day: 'Sob', type: 'rest', workout: 'Odmor.' },
         { day: 'Ned', type: 'long', workout: 'Kros 20 km po ravnem: 5:00–5:20, zadnjih 4 km @ 4:35–4:40. Raztezne vaje, 6× stopnjevani tek.' },
       ],
     },
@@ -98,7 +97,7 @@ export const bratislavaPlan: TrainingPlan = {
         { day: 'Sre', type: 'easy', workout: 'Kros 6 km po ravnem (5:00–5:20), raztezne vaje, 6× stopnjevani tek.' },
         { day: 'Čet', type: 'easy', workout: 'Kros 8 km po ravnem (5:00–5:20), raztezne vaje, 6× stopnjevani tek.', extra: [{ type: 'strength', workout: 'Legs + Core.' }] },
         { day: 'Pet', type: 'tempo', workout: 'Ogrevanje 3 km, raztezne vaje, 6× stopnjevanja. 4 km @ 4:15–4:20. Iztek.' },
-        { day: 'Sob', type: 'strength', workout: 'Legs + Core.' },
+        { day: 'Sob', type: 'rest', workout: 'Odmor.' },
         { day: 'Ned', type: 'long', workout: 'Kros 14 km po ravnem (5:00–5:20), raztezne vaje, 6× stopnjevani tek.' },
       ],
     },
@@ -111,10 +110,10 @@ export const bratislavaPlan: TrainingPlan = {
       days: [
         { day: 'Pon', type: 'rest', workout: 'Odmor.' },
         { day: 'Tor', type: 'intervals', workout: 'Ogrevanje 3 km, 6× stopnjevani tek. 8 km spreminjanje hitrosti: 1 km @ 4:30 / 1 km @ 5:20. Iztek.', extra: [{ type: 'strength', workout: 'Legs + Plyo + Core.' }] },
-        { day: 'Sre', type: 'easy', workout: 'Kros 12 km po razgibanem terenu (5:00–5:20), raztezne vaje.', extra: [{ type: 'strength', workout: 'Core.' }] },
+        { day: 'Sre', type: 'easy', workout: 'Kros 12 km po razgibanem terenu (5:00–5:20), raztezne vaje.' },
         { day: 'Čet', type: 'easy', workout: 'Kros 10 km po razgibanem terenu (5:00–5:20), raztezne vaje, 6× stopnjevani tek.', extra: [{ type: 'strength', workout: 'Legs + Core.' }] },
         { day: 'Pet', type: 'tempo', workout: 'Kros 14 km po ravnem: 6 km počasi (5:25–5:45) + 8 km @ 4:35–4:40. Raztezne vaje.' },
-        { day: 'Sob', type: 'strength', workout: 'Legs + Core.' },
+        { day: 'Sob', type: 'rest', workout: 'Odmor.' },
         { day: 'Ned', type: 'long', workout: 'Kros 22 km po razgibanem terenu (5:00–5:20), raztezne vaje, 6× stopnjevani tek.' },
       ],
     },
@@ -122,15 +121,15 @@ export const bratislavaPlan: TrainingPlan = {
       week: 6,
       title: '1. feb – 7. feb',
       phase: 'TEDEN 6: DOLGI 24 KM',
-      focus: 'Dolgi tek 24 km z zadnjimi 6 km na MP. Zadnji teden moči 3×. ~70 km',
+      focus: 'Dolgi tek 24 km z zadnjimi 6 km na MP. ~70 km',
       startDate: '2027-02-01',
       days: [
         { day: 'Pon', type: 'rest', workout: 'Odmor.' },
         { day: 'Tor', type: 'intervals', workout: 'Ogrevanje 3 km, raztezne vaje, 6× stopnjevani tek. 8× 600 m v 2:18–2:22 (≈ 3:50–3:57/km), odmor 1:30 min. Iztek.', extra: [{ type: 'strength', workout: 'Legs + Plyo + Core.' }] },
-        { day: 'Sre', type: 'easy', workout: 'Kros 14 km po razgibanem terenu (5:00–5:20), raztezne vaje.', extra: [{ type: 'strength', workout: 'Core.' }] },
+        { day: 'Sre', type: 'easy', workout: 'Kros 14 km po razgibanem terenu (5:00–5:20), raztezne vaje.' },
         { day: 'Čet', type: 'easy', workout: 'Kros 10 km po razgibanem terenu (5:00–5:20), raztezne vaje, 6× stopnjevani tek.', extra: [{ type: 'strength', workout: 'Legs + Core.' }] },
         { day: 'Pet', type: 'tempo', workout: 'Ogrevanje 3 km, raztezne vaje. 2× 4 km @ 4:15–4:20, odmor 3 min. Iztek.' },
-        { day: 'Sob', type: 'strength', workout: 'Legs + Core.' },
+        { day: 'Sob', type: 'rest', workout: 'Odmor.' },
         { day: 'Ned', type: 'long', workout: 'Kros 24 km po ravnem: 5:00–5:20, zadnjih 6 km @ 4:35–4:40. Raztezne vaje, 6× stopnjevani tek.' },
       ],
     },
@@ -138,12 +137,12 @@ export const bratislavaPlan: TrainingPlan = {
       week: 7,
       title: '8. feb – 14. feb',
       phase: 'TEDEN 7: DOLGI 26 KM',
-      focus: 'Prag 3× 3 km, dolgi 26 km po razgibanem. Moč od zdaj 2× na teden (Tor, Čet). ~73 km',
+      focus: 'Prag 3× 3 km, dolgi 26 km po razgibanem. ~73 km',
       startDate: '2027-02-08',
       days: [
         { day: 'Pon', type: 'rest', workout: 'Odmor.' },
         { day: 'Tor', type: 'intervals', workout: 'Ogrevanje 3 km, raztezne vaje, 6× stopnjevani tek. 6× 800 m v 3:05–3:10 (≈ 3:51–3:58/km), odmor 2 min. Iztek.', extra: [{ type: 'strength', workout: 'Legs + Plyo + Core.' }] },
-        { day: 'Sre', type: 'easy', workout: 'Kros 14 km po razgibanem terenu (5:00–5:20), raztezne vaje.', extra: [{ type: 'strength', workout: 'Core.' }] },
+        { day: 'Sre', type: 'easy', workout: 'Kros 14 km po razgibanem terenu (5:00–5:20), raztezne vaje.' },
         { day: 'Čet', type: 'easy', workout: 'Kros 10 km po razgibanem terenu (5:00–5:20), raztezne vaje, 6× stopnjevani tek.', extra: [{ type: 'strength', workout: 'Legs + Core.' }] },
         { day: 'Pet', type: 'tempo', workout: 'Ogrevanje 3 km, raztezne vaje, 6× stopnjevanja. 3× 3.000 m @ 4:15–4:25, odmor 3 min. Iztek.' },
         { day: 'Sob', type: 'rest', workout: 'Odmor.' },
@@ -175,7 +174,7 @@ export const bratislavaPlan: TrainingPlan = {
       days: [
         { day: 'Pon', type: 'rest', workout: 'Odmor.' },
         { day: 'Tor', type: 'intervals', workout: 'Ogrevanje 3 km, raztezne vaje, 6× stopnjevani tek. 8× 800 m v 3:05–3:10 (≈ 3:51–3:58/km), odmor 2 min. Iztek.', extra: [{ type: 'strength', workout: 'Legs + Plyo + Core.' }] },
-        { day: 'Sre', type: 'easy', workout: 'Kros 12 km po razgibanem terenu (5:00–5:20), raztezne vaje.', extra: [{ type: 'strength', workout: 'Core.' }] },
+        { day: 'Sre', type: 'easy', workout: 'Kros 12 km po razgibanem terenu (5:00–5:20), raztezne vaje.' },
         { day: 'Čet', type: 'easy', workout: 'Kros 10 km po razgibanem terenu (5:00–5:20), raztezne vaje, 6× stopnjevani tek.', extra: [{ type: 'strength', workout: 'Legs + Core.' }] },
         { day: 'Pet', type: 'tempo', workout: 'Ogrevanje 3 km, raztezne vaje, 6× stopnjevanja. 4× 2.000 m @ 4:10–4:15, odmor 2:30 min. Iztek.' },
         { day: 'Sob', type: 'rest', workout: 'Odmor.' },
@@ -191,7 +190,7 @@ export const bratislavaPlan: TrainingPlan = {
       days: [
         { day: 'Pon', type: 'rest', workout: 'Odmor.' },
         { day: 'Tor', type: 'intervals', workout: 'Ogrevanje 3 km, raztezne vaje, 6× stopnjevani tek. 4× 1.000 m v 3:50–4:00 (= 3:50–4:00/km), odmor 2:30 min + 4× 200 m v 42" (≈ 3:30/km), odmor 50". Iztek.', extra: [{ type: 'strength', workout: 'Legs + Plyo + Core.' }] },
-        { day: 'Sre', type: 'easy', workout: 'Kros 12 km po ravnem (5:00–5:20), raztezne vaje.', extra: [{ type: 'strength', workout: 'Core.' }] },
+        { day: 'Sre', type: 'easy', workout: 'Kros 12 km po ravnem (5:00–5:20), raztezne vaje.' },
         { day: 'Čet', type: 'easy', workout: 'Kros 10 km po razgibanem terenu (5:00–5:20), raztezne vaje, 6× stopnjevani tek.', extra: [{ type: 'strength', workout: 'Legs + Core.' }] },
         { day: 'Pet', type: 'tempo', workout: 'Kros 14 km po ravnem: 4 km počasi (5:25–5:45) + 10 km @ 4:35–4:40. Raztezne vaje.' },
         { day: 'Sob', type: 'rest', workout: 'Odmor.' },
@@ -202,12 +201,12 @@ export const bratislavaPlan: TrainingPlan = {
       week: 11,
       title: '8. mar – 14. mar',
       phase: 'TEDEN 11: KLJUČNI 32 KM',
-      focus: 'Ključni dolgi tek 32 km z zadnjimi 12 km na MP — generalka. Zadnji teden moči 2×. ~70 km',
+      focus: 'Ključni dolgi tek 32 km z zadnjimi 12 km na MP — generalka. ~70 km',
       startDate: '2027-03-08',
       days: [
         { day: 'Pon', type: 'rest', workout: 'Odmor.' },
         { day: 'Tor', type: 'intervals', workout: 'Ogrevanje 3 km, 6× stopnjevani tek. 10 km spreminjanje hitrosti: 1 km @ 4:30 / 1 km @ 5:20. Iztek.', extra: [{ type: 'strength', workout: 'Legs + Plyo + Core.' }] },
-        { day: 'Sre', type: 'easy', workout: 'Kros 12 km po ravnem (5:00–5:20), raztezne vaje.', extra: [{ type: 'strength', workout: 'Core.' }] },
+        { day: 'Sre', type: 'easy', workout: 'Kros 12 km po ravnem (5:00–5:20), raztezne vaje.' },
         { day: 'Čet', type: 'easy', workout: 'Kros 10 km po razgibanem terenu (5:00–5:20), raztezne vaje, 6× stopnjevani tek.', extra: [{ type: 'strength', workout: 'Legs + Core.' }] },
         { day: 'Pet', type: 'intervals', workout: 'Ogrevanje 3 km, raztezne vaje, 6× stopnjevani tek. 12× 200 m v 42–44" (≈ 3:30–3:40/km), odmor 50". Iztek.' },
         { day: 'Sob', type: 'rest', workout: 'Odmor.' },
