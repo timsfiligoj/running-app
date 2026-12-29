@@ -33,6 +33,12 @@ Aplikacija za sledenje 11-tedenskemu programu priprave na Istrski polmaraton s c
 - **Komentar** - dodatne opombe
 - **Strava URL** - povezava do aktivnosti
 
+### Analiza forme (`#forma`)
+- **Napoved maratona** - trije scenariji, ob odprtju strani se sama osveži iz Strave
+- **Trenutna forma** - ocena za 1 km, 5 km, 10 km in polmaraton (`src/lib/currentForm.ts`)
+- **Tedni, ki štejejo** - odtečeno s Strave, teden v teku je odtečeno + plan preostalih dni
+- **Tempo pri pulzu 150** - učinkovitost lahkih tekov po tednih
+
 ### Integracije
 - **Samodejni uvoz iz Strave** - ob odprtju appke se novi teki (tudi trak) in treningi moči sami vpišejo in odkljukajo (`src/lib/stravaSync.ts`)
 - **Strava integracija** - avtomatski uvoz podatkov iz Strava aktivnosti (razdalja, čas)

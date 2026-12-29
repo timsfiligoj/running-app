@@ -14,7 +14,8 @@ import type { TrainingPlan } from '../types';
  * Tanda's runners did marathon long runs and he has not run past 25 km in 2026.
  *
  * Weeks already run count as measured; weeks still ahead count from the plan,
- * scaled by how much of the plan he has actually been running.
+ * scaled by how much of the plan he has actually been running. The week in progress
+ * is what he has run plus the plan of the days still left, so a skipped run is gone.
  */
 
 export const MARATHON_KM = 42.195;
@@ -75,14 +76,14 @@ const HM_MAX_KM = 21.8;
 const HM_MAX_PACE = 270;
 
 const RUN_TYPES = new Set(['Run', 'VirtualRun', 'TrailRun']);
-const isRun = (a: BlockActivity) => RUN_TYPES.has(a.type);
+export const isRun = (a: BlockActivity) => RUN_TYPES.has(a.type);
 
 // ─── dates ─────────────────────────────────────────────────────────────────────
 
 const ms = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
-const addDays = (d: string, n: number) => iso(ms(d) + n * DAY);
-function mondayOf(d: string): string {
+export const addDays = (d: string, n: number) => iso(ms(d) + n * DAY);
+export function mondayOf(d: string): string {
   const day = (new Date(ms(d)).getUTCDay() + 6) % 7;
   return addDays(d, -day);
 }
@@ -99,6 +100,8 @@ export interface PlannedWeek {
   km: number;
   /** Longest single run the plan asks for that week. */
   longestKm: number;
+  /** Planned km of each day, Monday first; they add up to `km`. */
+  dayKm: number[];
 }
 
 const kmNumbers = (text: string) =>
@@ -107,14 +110,23 @@ const kmNumbers = (text: string) =>
 export function plannedWeeks(plans: TrainingPlan[]): PlannedWeek[] {
   return plans.flatMap(plan => plan.weeks.map(w => {
     const focusKm = w.focus.match(/~\s*(\d+)\s*km/);
-    const dayKm = w.days.map(d => Math.max(0, ...kmNumbers(d.workout)));
+    const km = focusKm ? parseInt(focusKm[1], 10) : 0;
+    const stated = w.days.map(d => Math.max(0, ...kmNumbers(d.workout)));
+    // Sessions with a warm-up ("Ogrevanje 3 km … iztek") do not state their total;
+    // they share what the week's km leave after the days that do.
+    const open = w.days.map((d, i) => stated[i] > 0 && /ogrevanje/i.test(d.workout));
+    const openCount = open.filter(Boolean).length;
+    const rest = km - stated.reduce((s, v, i) => s + (open[i] ? 0 : v), 0);
+    const raw = stated.map((v, i) => (open[i] ? Math.max(v, rest / openCount) : v));
+    const rawSum = raw.reduce((s, v) => s + v, 0);
     return {
       monday: mondayOf(w.startDate),
       raceWeek: w.days.some(d => d.type === 'race'),
       planName: plan.name,
       week: w.week,
-      km: focusKm ? parseInt(focusKm[1], 10) : 0,
-      longestKm: Math.max(0, ...dayKm),
+      km,
+      longestKm: Math.max(0, ...stated),
+      dayKm: raw.map(v => (rawSum > 0 ? v * km / rawSum : 0)),
     };
   }));
 }
@@ -157,7 +169,7 @@ export function longRunPenalty(longestKm: number): number {
 
 // ─── forecast ──────────────────────────────────────────────────────────────────
 
-export type WeekSource = 'izmerjeno' | 'delno' | 'plan';
+export type WeekSource = 'izmerjeno' | 'v teku' | 'plan';
 
 export interface WindowWeek {
   monday: string;
@@ -166,6 +178,8 @@ export interface WindowWeek {
   actualKm: number;
   /** Km this week counts with in the forecast. */
   km: number;
+  /** One of the eight weeks the race-day forecast is built on. */
+  counts: boolean;
   longestKm: number;
 }
 
@@ -203,6 +217,8 @@ export interface Scenario {
 }
 
 export interface MarathonForecast {
+  /** Every week of the marathon block before race week, at the realistic share. */
+  blockWeeks: WindowWeek[];
   asOf: string;
   daysToRace: number;
   hm: HmEvidence;
@@ -214,6 +230,7 @@ export interface MarathonForecast {
   compliance: number;
   complianceWeeks: number;
   complianceMeasured: boolean;
+  /** Km run in those weeks, each week counted up to its plan. */
   complianceRunKm: number;
   compliancePlannedKm: number;
   /** Pace assumed for weeks not yet run, and where it comes from. */
@@ -221,8 +238,8 @@ export interface MarathonForecast {
   futurePaceSource: string;
   /** What his half allows if endurance were no limit (Riegel 1.06). */
   speedCeiling: number;
-  /** Longest run of 2026 so far. */
-  longestThisYear: number;
+  /** Longest run of the last twelve months. */
+  longestLastYear: number;
 }
 
 const FALLBACK_HM: HmEvidence = { date: '2026-11-29', name: 'Palmanova HM', sec: 5379, official: true };
@@ -248,16 +265,25 @@ export function forecastMarathon(
   const paceNow = recent.km > 0 ? recent.sec / recent.km : 310;
   const today = combine(recent.km / 8, paceNow, recent.longestKm, hm.sec);
 
-  // How much of the plan he has run, over the latest plan weeks that are over.
+  // On its Sunday a week is over only once that day's run is in.
+  const ranToday = measure(activities, asOf, asOf).runs > 0;
+  const isOver = (monday: string) => {
+    const sunday = addDays(monday, 6);
+    return sunday < asOf || (sunday === asOf && ranToday);
+  };
+
+  // How much of the plan he has run, over the latest plan weeks that are over. A week
+  // over its plan counts as the plan: extra km in an easy week do not make up for a
+  // missed one, nor promise more than 100 % of a 74 km week.
   const done = allPlanWeeks
-    .filter(w => w.km > 0 && !w.raceWeek && addDays(w.monday, 6) <= asOf)
+    .filter(w => w.km > 0 && !w.raceWeek && isOver(w.monday))
     .sort((a, b) => a.monday.localeCompare(b.monday))
     .slice(-COMPLIANCE_WEEKS);
-  const doneKm = done.reduce((s, w) => s + measure(activities, w.monday, addDays(w.monday, 6)).km, 0);
+  const doneKm = done.reduce((s, w) => s + Math.min(w.km, measure(activities, w.monday, addDays(w.monday, 6)).km), 0);
   const plannedKm = done.reduce((s, w) => s + w.km, 0);
   const complianceMeasured = done.length >= MIN_WEEKS_FOR_COMPLIANCE && plannedKm > 0;
   const compliance = complianceMeasured
-    ? Math.min(1.05, Math.max(0.6, doneKm / plannedKm))
+    ? Math.max(0.6, doneKm / plannedKm)
     : DEFAULT_COMPLIANCE;
 
   const blockDays = Math.round((ms(asOf) - ms(MARATHON_BLOCK_START)) / DAY);
@@ -272,29 +298,39 @@ export function forecastMarathon(
   const raceMonday = mondayOf(raceDate);
   const mondays = Array.from({ length: 8 }, (_, i) => addDays(raceMonday, -56 + i * 7));
 
-  const project = (c: number, longCap: number): { weeks: WindowWeek[]; estimate: Estimate } => {
-    let km = 0, sec = 0, longest = 0;
-    const weeks = mondays.map(monday => {
-      const sunday = addDays(monday, 6);
-      const planned = planByMonday.get(monday) ?? null;
-      const act = measure(activities, monday, sunday < asOf ? sunday : asOf);
-      const planKm = (planned?.km ?? 0) * c;
-      // Long runs shrink with the rest of the plan: a missed week is often a cut long run.
-      const planLong = Math.min((planned?.longestKm ?? 0) * Math.min(1, c), longCap);
-      let source: WeekSource, wKm: number, wSec: number, wLong: number;
-      if (sunday <= asOf) {
-        source = 'izmerjeno'; wKm = act.km; wSec = act.sec; wLong = act.longestKm;
-      } else if (monday > asOf) {
-        source = 'plan'; wKm = planKm; wSec = planKm * futurePace; wLong = planLong;
-      } else {
-        source = 'delno';
-        wKm = Math.max(act.km, planKm);
-        wSec = act.sec + (wKm - act.km) * futurePace;
-        wLong = Math.max(act.longestKm, planLong);
-      }
-      km += wKm; sec += wSec; longest = Math.max(longest, wLong);
-      return { monday, planned, source, actualKm: act.km, km: wKm, longestKm: wLong };
+  const projectWeek = (monday: string, c: number, longCap: number): WindowWeek & { sec: number } => {
+    const sunday = addDays(monday, 6);
+    const planned = planByMonday.get(monday) ?? null;
+    const act = measure(activities, monday, sunday < asOf ? sunday : asOf);
+    const base = { monday, planned, actualKm: act.km, counts: mondays.includes(monday) };
+    if (isOver(monday)) {
+      return { ...base, source: 'izmerjeno', km: act.km, sec: act.sec, longestKm: act.longestKm };
+    }
+    // Long runs shrink with the rest of the plan: a missed week is often a cut long run.
+    const longOf = (km: number) => Math.min(km * c, longCap);
+    if (monday > asOf) {
+      const km = (planned?.km ?? 0) * c;
+      return { ...base, source: 'plan', km, sec: km * futurePace, longestKm: longOf(planned?.longestKm ?? 0) };
+    }
+    const left = (planned?.dayKm ?? []).filter((_, i) => {
+      const day = addDays(monday, i);
+      return day > asOf || (day === asOf && !ranToday);
     });
+    const leftKm = left.reduce((s, km) => s + km, 0) * c;
+    return {
+      ...base,
+      source: 'v teku',
+      km: act.km + leftKm,
+      sec: act.sec + leftKm * futurePace,
+      longestKm: Math.max(act.longestKm, longOf(Math.max(0, ...left))),
+    };
+  };
+
+  const project = (c: number, longCap: number): { weeks: WindowWeek[]; estimate: Estimate } => {
+    const weeks = mondays.map(monday => projectWeek(monday, c, longCap));
+    const km = weeks.reduce((s, w) => s + w.km, 0);
+    const sec = weeks.reduce((s, w) => s + w.sec, 0);
+    const longest = Math.max(...weeks.map(w => w.longestKm));
     return { weeks, estimate: combine(km / 8, km > 0 ? sec / km : futurePace, longest, hm.sec) };
   };
 
@@ -303,7 +339,7 @@ export function forecastMarathon(
   });
   const conservativeC = Math.max(0.6, compliance - 0.15);
   const scenarios: Scenario[] = [
-    mk('optimistic', 'Optimistično', 'Odtečeš ves plan: vse kilometre in vse dolge teke do 33 km.', 1),
+    mk('optimistic', 'Optimistično', 'Od tu naprej odtečeš ves plan: vse kilometre in vse dolge teke.', 1),
     mk('realistic', 'Realistično',
       complianceMeasured
         ? `Odtečeš toliko plana kot v zadnjih ${done.length} tednih plana: ${Math.round(compliance * 100)} % kilometrov in dolgih tekov.`
@@ -314,9 +350,11 @@ export function forecastMarathon(
       conservativeC, 28),
   ];
 
-  const yearStart = `${asOf.slice(0, 4)}-01-01`;
   return {
     asOf,
+    blockWeeks: planWeeks
+      .filter(w => w.monday >= MARATHON_BLOCK_START && w.monday < raceMonday)
+      .map(w => projectWeek(w.monday, compliance, Infinity)),
     daysToRace: Math.round((ms(raceDate) - ms(asOf)) / DAY),
     hm,
     today,
@@ -330,6 +368,6 @@ export function forecastMarathon(
     futurePace,
     futurePaceSource,
     speedCeiling: hm.sec * RIEGEL_RATIO,
-    longestThisYear: measure(activities, yearStart, asOf).longestKm,
+    longestLastYear: measure(activities, addDays(asOf, -365), asOf).longestKm,
   };
 }

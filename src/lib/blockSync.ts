@@ -1,18 +1,12 @@
 import { fetchStravaActivities, fetchStravaDataFull, type StravaActivityItem } from './strava';
 import type { BlockActivity, KeyWorkout } from '../data/blockData';
+import { TEST_RE } from './currentForm';
 
 /** A lap counts as "work" if it is a real rep and run at tempo effort or faster. */
 const MIN_WORK_LAP_M = 400;
 const MAX_WORK_PACE = 285; // 4:45/km
 /** How much slower than a rep's best lap a trailing lap may be before it reads as cool-down. */
 const TRAILING_SLACK = 25;
-
-/**
- * Titles that look like a quality session worth pulling lap data for. Rep sets
- * get written in several ways ("5x1600", "3-2-1km"), so the pattern has to cover
- * more than the "NxM" form.
- */
-const QUALITY_RE = /(\d+\s*x\s*\d+|\d+\s*-\s*\d+\s*-\s*\d+|tempo|interval|prag|test|progression|goal pace|ponovit)/i;
 
 /** Cap on how many new sessions we pull lap data for in one refresh. */
 const MAX_NEW_DETAILS = 8;
@@ -23,10 +17,13 @@ const MAX_NEW_DETAILS = 8;
  */
 const MIN_WORK_KM = 4;
 
+/** Local calendar day the activity started on. */
+const localDay = (a: StravaActivityItem) => (a.localDate ?? a.date).slice(0, 10);
+
 function toBlockActivity(a: StravaActivityItem): BlockActivity {
   return {
     id: String(a.id),
-    date: a.date.slice(0, 10),
+    date: localDay(a),
     name: a.name,
     type: a.type,
     km: Math.round(a.distanceKm * 100) / 100,
@@ -83,27 +80,20 @@ function toReps<T extends LapLike>(laps: T[]): T[][] {
 export interface SyncResult {
   activities: BlockActivity[] | null;
   keyWorkouts: KeyWorkout[] | null;
-  /** Quality sessions newly pulled into the model, so the change is auditable. */
+  /** Tests newly pulled into the model, so the change is auditable. */
   added: KeyWorkout[];
   error: string | null;
 }
 
 /**
- * Re-pull the current training block from Strava and, for any quality session
- * we do not have lap data for yet, fetch its splits so it can feed the model.
- * Falls back to the bundled snapshot by returning nulls on failure.
+ * Re-pull every activity since `from` and, for any session titled as a test or a race
+ * that we do not have lap data for yet, fetch its splits so it can anchor current form.
  */
 export async function syncCurrentBlock(
   from: string,
   to: string,
   known: KeyWorkout[],
   block: KeyWorkout['block'],
-  /**
-   * Last date a quality session may join the half-marathon model. After the race
-   * the block's sessions are marathon work (MP long runs), which the HM model would
-   * misread as failed tempo runs. Activities are still pulled up to `to`.
-   */
-  detailsUntil: string = to,
 ): Promise<SyncResult> {
   // Strava reads `before` as midnight of that date, so asking for "up to today"
   // silently drops everything run today — including the session that prompted
@@ -115,14 +105,14 @@ export async function syncCurrentBlock(
   }
 
   const activities = data.activities
-    .filter(a => a.date.slice(0, 10) <= to)
+    .filter(a => localDay(a) <= to)
     .map(toBlockActivity)
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const knownIds = new Set(known.map(w => w.id));
   const candidates = data.activities.filter(
-    a => a.type === 'Run' && a.distanceKm >= 5 && a.date.slice(0, 10) <= detailsUntil
-      && !knownIds.has(String(a.id)) && QUALITY_RE.test(a.name),
+    a => a.type === 'Run' && a.distanceKm >= 5 && localDay(a) <= to
+      && !knownIds.has(String(a.id)) && TEST_RE.test(a.name),
   );
 
   const added: KeyWorkout[] = [];
@@ -144,7 +134,7 @@ export async function syncCurrentBlock(
 
     added.push({
       id: String(c.id),
-      date: c.date.slice(0, 10),
+      date: localDay(c),
       name: c.name,
       block,
       totalKm: Math.round(c.distanceKm * 100) / 100,

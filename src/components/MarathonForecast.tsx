@@ -1,10 +1,12 @@
 import { useMemo } from 'react';
-import type { BlockActivity } from '../data/blockData';
+import type { BlockActivity, KeyWorkout } from '../data/blockData';
 import { bazaZimaPlan } from '../data/bazaZimaPlan';
 import { bratislavaPlan } from '../data/bratislavaPlan';
 import { palmanovaPlan } from '../data/palmanovaPlan';
 import {
   forecastMarathon,
+  addDays,
+  mondayOf,
   MARATHON_KM,
   MARATHON_DATE,
   PERSONAL_RATIO,
@@ -13,7 +15,8 @@ import {
   type Estimate,
   type MarathonForecast as Forecast,
 } from '../lib/marathonForecast';
-import { fmtPace, fmtTime, fmtDateSlo } from '../lib/formAnalysis';
+import { fmtPace, fmtTime, fmtDateSlo } from '../lib/format';
+import { CurrentFormTable, EfficiencyCard } from './CurrentForm';
 
 /** Agreed goal band: 3:15–3:20. */
 const GOAL_FAST = 3 * 3600 + 15 * 60;
@@ -72,11 +75,68 @@ function Breakdown({ e }: { e: Estimate }) {
   );
 }
 
-export function MarathonForecast({ activities, asOf, history }: {
-  activities: BlockActivity[]; asOf: string; history: ForecastPoint[];
+const SOURCE_TONE = {
+  izmerjeno: 'bg-emerald-100 text-emerald-700',
+  'v teku': 'bg-amber-100 text-amber-700',
+  plan: 'bg-gray-100 text-gray-500',
+};
+
+/** The whole block week by week: run where it is run, plan where it is still ahead. */
+function WeeksTable({ f }: { f: Forecast }) {
+  return (
+    <section className="bg-white rounded-xl shadow-lg p-4 sm:p-6">
+      <h2 className="text-lg font-bold text-gray-800">Tedni, ki štejejo</h2>
+      <p className="text-sm text-gray-500 mt-0.5 mb-4">
+        Odtečeni tedni štejejo s Strave, ne glede na plan. Teden v teku je odtečeno + plan preostalih dni.
+        Prihodnji tedni so plan × {Math.round(f.compliance * 100)} %, kolikor ga v povprečju odtečeš.
+      </p>
+      <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs text-gray-500 uppercase tracking-wide border-b border-gray-200">
+              <th className="py-2 font-medium">Teden</th>
+              <th className="py-2 font-medium text-right">Plan</th>
+              <th className="py-2 font-medium text-right">Odtečeno</th>
+              <th className="py-2 font-medium text-right">Računa</th>
+              <th className="py-2 font-medium text-right">Najdaljši</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {f.blockWeeks.map(w => (
+              <tr key={w.monday} className={w.counts ? 'bg-indigo-50/60' : ''}>
+                <td className="py-1.5 pl-2 text-gray-700 whitespace-nowrap">
+                  {dm(w.monday)}{w.planned && <span className="text-[11px] text-gray-400"> · T{w.planned.week}</span>}
+                </td>
+                <td className="py-1.5 text-right tabular-nums text-gray-500">{w.planned ? `${w.planned.km} km` : '–'}</td>
+                <td className="py-1.5 text-right tabular-nums text-gray-500">
+                  {w.source === 'plan' ? '–' : `${w.actualKm.toFixed(0)} km`}
+                </td>
+                <td className="py-1.5 text-right tabular-nums font-medium text-gray-800 whitespace-nowrap">
+                  {w.km.toFixed(0)} km
+                  <span className={`block w-fit ml-auto sm:inline sm:ml-1.5 text-[10px] px-1.5 py-0.5 rounded ${SOURCE_TONE[w.source]}`}>{w.source}</span>
+                </td>
+                <td className="py-1.5 pr-2 text-right tabular-nums text-gray-500">{w.longestKm.toFixed(0)} km</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-gray-500 mt-3 leading-relaxed">
+        <span className="inline-block w-3 h-3 rounded-sm bg-indigo-100 align-[-2px] mr-1" />
+        Obarvanih 8 tednov gre neposredno v napoved za 11.4. Prejšnji vplivajo prek deleža plana, ki ga odtečeš.
+      </p>
+    </section>
+  );
+}
+
+export function MarathonForecast({ activities, keyWorkouts, asOf, history }: {
+  activities: BlockActivity[]; keyWorkouts: KeyWorkout[]; asOf: string; history: ForecastPoint[];
 }) {
   const f = useMemo(() => forecastNow(activities, asOf), [activities, asOf]);
-  const points = [...history].sort((a, b) => b.asOf.localeCompare(a.asOf));
+  // The page refreshes daily, so the table keeps the last point of each week.
+  const points = [...history]
+    .sort((a, b) => b.asOf.localeCompare(a.asOf))
+    .filter((pt, i, all) => i === 0 || mondayOf(pt.asOf) !== mondayOf(all[i - 1].asOf));
   const r = f.realistic.estimate;
   const opt = f.scenarios[0].estimate.time;
   const cons = f.scenarios[2].estimate.time;
@@ -124,7 +184,7 @@ export function MarathonForecast({ activities, asOf, history }: {
               {measuredWeeks} / 8<span className="text-base font-normal"> tednov izmerjenih</span>
             </div>
             <div className="text-[11px] text-white/70 mt-1 leading-snug">
-              Šteje 8 tednov pred tekmo ({dm(f.realistic.weeks[0].monday)}–{dm(f.realistic.weeks[7].monday)} + 6 dni).
+              Šteje 8 tednov pred tekmo ({dm(f.realistic.weeks[0].monday)}–{dm(addDays(f.realistic.weeks[7].monday, 6))}).
               {measuredWeeks === 0
                 ? ' Vsi so še pred tabo, zato je volumen zaenkrat plan, ne Strava.'
                 : ' Odtečeni tedni štejejo s Strave, ostali po planu.'}
@@ -136,9 +196,15 @@ export function MarathonForecast({ activities, asOf, history }: {
           Povprečje dveh signalov. <strong>Trening</strong>: Tandova formula iz km na teden in povprečnega tempa
           zadnjih 8 tednov pred tekmo, s kaznijo za dolge teke pod {LONG_RUN_FULL_KM} km. <strong>Hitrost</strong>:
           zadnji polmaraton ({f.hm.name}, {fmtTime(f.hm.sec)}) × {PERSONAL_RATIO} — tvoje razmerje iz maratonov 3:47 in 3:54.
-          Letos je bil tvoj najdaljši tek {f.longestThisYear.toFixed(1)} km.
+          Tvoj najdaljši tek v zadnjih 12 mesecih je {f.longestLastYear.toFixed(1)} km.
         </p>
       </section>
+
+      <CurrentFormTable activities={activities} keyWorkouts={keyWorkouts} asOf={asOf} />
+
+      <WeeksTable f={f} />
+
+      <EfficiencyCard activities={activities} asOf={asOf} />
 
       {/* ── Scenarios ──────────────────────────────────────────────────────── */}
       <section className="bg-white rounded-xl shadow-lg p-4 sm:p-6">
@@ -164,7 +230,7 @@ export function MarathonForecast({ activities, asOf, history }: {
         </div>
         <p className="text-xs text-gray-500 mt-4 leading-relaxed">
           {f.complianceMeasured
-            ? `Delež plana je izmerjen, ne predpostavljen: v zadnjih ${f.complianceWeeks} odtečenih tednih plana si pretekel ${f.complianceRunKm.toFixed(0)} od ${f.compliancePlannedKm} planiranih km (${Math.round(f.compliance * 100)} %). Tedni s tekmo ne štejejo.`
+            ? `Delež plana je izmerjen, ne predpostavljen: v zadnjih ${f.complianceWeeks} odtečenih tednih plana si pokril ${f.complianceRunKm.toFixed(0)} od ${f.compliancePlannedKm} planiranih km. Napoved računa s ${Math.round(f.compliance * 100)} % (najmanj 60 %). Kilometri nad planom tedna ne nadomestijo izpuščenih drugje, tedni s tekmo ne štejejo.`
             : `Še ni treh odtečenih tednov plana, zato realistično vzame ${Math.round(f.compliance * 100)} % planiranih km.`}
           {' '}Tedni, ki so še pred tabo, štejejo s tempom {fmtPace(f.futurePace)} ({f.futurePaceSource}).
           {' '}Sama hitrost bi dala {fmtTime(f.speedCeiling)} (Riegel iz polmaratona). To je strop, če vzdržljivost ne bi bila omejitev, ne pa napoved.
@@ -202,42 +268,6 @@ export function MarathonForecast({ activities, asOf, history }: {
                     <div className="text-[11px] text-gray-400">8 tednov pred tekmo</div>
                   </td>
                   <Breakdown e={sc.estimate} />
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="mt-5 text-sm font-semibold text-gray-800 mb-2">8 tednov, ki štejejo (realistično)</div>
-        <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
-          <table className="w-full text-sm min-w-[440px]">
-            <thead>
-              <tr className="text-left text-xs text-gray-500 uppercase tracking-wide border-b border-gray-200">
-                <th className="py-2 font-medium">Teden</th>
-                <th className="py-2 font-medium text-right">Plan</th>
-                <th className="py-2 font-medium text-right">Odtečeno</th>
-                <th className="py-2 font-medium text-right">Šteje</th>
-                <th className="py-2 font-medium text-right">Najdaljši</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {f.realistic.weeks.map(w => (
-                <tr key={w.monday}>
-                  <td className="py-1.5 text-gray-700">
-                    {dm(w.monday)}{w.planned && <span className="text-[11px] text-gray-400"> · T{w.planned.week}</span>}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums text-gray-500">{w.planned ? `${w.planned.km} km` : '–'}</td>
-                  <td className="py-1.5 text-right tabular-nums text-gray-500">
-                    {w.source === 'plan' ? '–' : `${w.actualKm.toFixed(0)} km`}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums font-medium text-gray-800">
-                    {w.km.toFixed(0)} km
-                    <span className={`ml-1.5 text-[10px] px-1.5 py-0.5 rounded ${
-                      w.source === 'izmerjeno' ? 'bg-emerald-100 text-emerald-700'
-                        : w.source === 'delno' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'
-                    }`}>{w.source}</span>
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums text-gray-500">{w.longestKm.toFixed(0)} km</td>
                 </tr>
               ))}
             </tbody>
@@ -291,8 +321,8 @@ export function MarathonForecast({ activities, asOf, history }: {
           </div>
         )}
         <p className="text-xs text-gray-400 mt-3 leading-relaxed">
-          »Danes« bo v prvih tednih po Palmanovi naraščal, ker sta prva dva tedna baze brez teka. To je pričakovano
-          in na napoved za 11.4. nima vpliva. Ta se do 8.2. premika samo z deležem plana in z novim polmaratonom.
+          Za vsak teden je prikazana zadnja osvežitev. Do 8.2. se napoved za 11.4. premika samo z deležem plana, s
+          tempom tekov in z novim polmaratonom; od takrat vsak teden zamenja plan z dejansko odtečenim.
         </p>
       </section>
 
@@ -301,8 +331,8 @@ export function MarathonForecast({ activities, asOf, history }: {
         <h2 className="text-lg font-bold text-gray-800">Kje se napoved lahko moti</h2>
         <ul className="mt-3 text-sm text-gray-600 space-y-2 leading-relaxed list-disc list-inside marker:text-gray-300">
           <li>
-            <strong>Do kontrolnega 30 km (Ned 21.2.) je vse napoved, nič meritev.</strong> Letos še nisi tekel čez 25 km,
-            zato vzdržljivosti na 30+ km ni s čim izmeriti. Šele ta tek pokaže, ali je 4:40 tvoj tempo.
+            <strong>Vzdržljivost na 30+ km se izmeri šele na ključnem teku 32 km (Ned 14.3.).</strong> Najdaljši tek
+            zadnjih 12 mesecev je {f.longestLastYear.toFixed(1)} km. Šele zadnjih 12 km na 4:35–4:40 pokaže, ali je 4:40 tvoj tempo.
           </li>
           <li>
             Kazen za dolgi tek ({LONG_RUN_PENALTY_PER_KM} s za vsak km pod {LONG_RUN_FULL_KM}) je ocena, ne meritev.
@@ -310,7 +340,7 @@ export function MarathonForecast({ activities, asOf, history }: {
             številk ne drži.
           </li>
           <li>
-            Plan ima vrh 77 km na teden. Letos tvoj najvišji teden ni presegel 67 km in dva tedna pri 65 km sta že
+            Plan ima vrh 74 km na teden. Leta 2026 tvoj najvišji teden ni presegel 67 km in dva tedna pri 65 km sta že
             prinesla težave. Kilometri nad tem so neizmerjeni, zato realistično računa z deležem plana, ki ga dejansko
             pretečeš.
           </li>
@@ -320,12 +350,12 @@ export function MarathonForecast({ activities, asOf, history }: {
             ({PERSONAL_RATIO}), ne boljšim. Vreme v aprilu (lahko 20 °C) ni zajeto.
           </li>
           <li>
-            Na obeh letošnjih polmaratonih si dobil krč pri ~19 km (LJ meča, Palmanova obe stegni). Moč nog je del
+            Na obeh jesenskih polmaratonih 2026 si dobil krč pri ~19 km (najprej meča, nato obe stegni). Moč nog je del
             napovedi, ki ga številke ne vidijo. Spanje z Lanom prav tako ne.
           </li>
           <li>
-            Polmaraton se zamenja sam: ko na Stravi nastane novejši polmaraton v tekmovalnem tempu (HM test 7.3.),
-            signal hitrosti uporabi njega.
+            Polmaraton se zamenja sam: ko na Stravi nastane novejši polmaraton v tekmovalnem tempu, posnet kot
+            samostojna aktivnost brez ogrevanja, signal hitrosti uporabi njega.
           </li>
         </ul>
       </section>
